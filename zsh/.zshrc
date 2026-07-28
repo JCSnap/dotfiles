@@ -104,6 +104,18 @@ cc2() {
   CLAUDE_CONFIG_DIR="$HOME/.claude-2" claude "$@"
 }
 
+# Antigravity (agy) dual accounts. agy has no CONFIG_DIR env var, so agy2 runs
+# in a second HOME (~/.agy-home-2) where everything is symlinked to the real
+# home except ~/.gemini (account state) and Library/Keychains (agy stores its
+# OAuth token in the login keychain, resolved via $HOME).
+agy1() {
+  agy "$@"
+}
+
+agy2() {
+  HOME="$HOME/.agy-home-2" agy "$@"
+}
+
 # Fetch Claude Code usage limits via OAuth API (no need to launch the CLI).
 # Mirrors the pattern in the statusline script: pull token from Keychain,
 # call https://api.anthropic.com/api/oauth/usage with the oauth beta header.
@@ -183,4 +195,12 @@ function zvm_after_init() {
   bindkey '^r' atuin-search           # Ctrl-R → atuin (insert mode)
   bindkey -M vicmd ' ' _navi_widget   # Space  → navi (normal mode only)
 }
+
+
+# bun completions
+[ -s "/Users/jcjustin/.bun/_bun" ] && source "/Users/jcjustin/.bun/_bun"
+
+
+# Added by Antigravity CLI installer
+export PATH="/Users/jcjustin/.local/bin:$PATH"
 
