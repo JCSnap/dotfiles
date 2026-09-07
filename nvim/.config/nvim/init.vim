@@ -544,14 +544,12 @@ wk.add({
   { "]c", desc = "Next git hunk" },
   { "[c", desc = "Previous git hunk" },
 
-  -- Not under leader, but the keys that matter most
-  { "s", desc = "Flash: jump forward (type chars, pick a label)" },
-  { "S", desc = "Flash: jump backward" },
 
   -- Leader groups
   { "<leader>f", group = "find (telescope)" },
 
   -- Individual leader mappings
+  { "<leader>s",  desc = "Flash: jump to any word on screen" },
   { "<leader>fs", desc = "Find symbols (aerial)" },
   { "<leader>e",  desc = "NERDTree: focus" },
   { "<leader>t",  desc = "NERDTree: toggle" },
@@ -609,14 +607,16 @@ require("flash").setup({
 EOF
 
 " Flash keymaps (using lua functions since <Plug> can be unreliable)
-"   s  /  S        forward / backward jump (type chars, pick a label)
+"   <leader>s      type chars, pick a label, jump there
 "
-" There is no leader key for this. The old <leader>L / <leader>s passed
-" continue = true, which means "reuse the last search" — so the previous word
-" was still in the prompt. Drop that and the key is an exact copy of s, which
-" already starts clean and already searches every open window.
-nnoremap <silent> s :lua require("flash").jump()<CR>
-nnoremap <silent> S :lua require("flash").jump({search = {forward = false}})<CR>
+" Bare s and S are left alone: they are vim's substitute-character and
+" substitute-line. Flash used to take both.
+"
+" One key is enough. Flash searches forward but wraps (search.wrap defaults to
+" true) and reads every open window (search.multi_window), so a match above the
+" cursor gets a label too. No continue = true here: that reuses the last
+" search, which left the previous word sitting in the prompt.
+nnoremap <silent> <Leader>s :lua require("flash").jump()<CR>
 
 
 " Leetcode.nvim configuration
