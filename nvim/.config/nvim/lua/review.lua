@@ -451,7 +451,7 @@ function M.winbar()
     parts[#parts + 1] = hidx and ("  hunk %d/%d"):format(hidx, hcount)
       or ("  %d hunks"):format(hcount)
   end
-  parts[#parts + 1] = "%=%#Comment#^N next  ^P prev  <leader>? all keys %#Normal#"
+  parts[#parts + 1] = "%=%#Comment#^N next  ^P prev  <leader>d diff  <leader>? all keys %#Normal#"
   return table.concat(parts)
 end
 
@@ -500,18 +500,46 @@ function M._disable_winbar()
   end
 end
 
---- Open the review menu and KEEP it open, so several review keys can be
---- pressed in a row without re-pressing the leader.
+--- Paint the full diff onto the buffer, and take it off again.
 ---
---- It must be bound OUTSIDE the <leader>r prefix. Bound inside it (the old
---- <leader>rm) the key was circular: it opened the very menu you had to be
---- looking at to press it, so it read as dead.
-function M.menu()
-  local leader = vim.g.mapleader
-  if not leader or leader == "" then
-    leader = "\\"
+--- A gutter sign says a line changed. It cannot say what the line USED to say,
+--- which is the half of the review GitHub gives you. These three gitsigns
+--- options put that half back without leaving the real file:
+---
+---   show_deleted  the old lines, drawn under the new ones as virtual text
+---   linehl        paints the whole added or changed line
+---   word_diff     marks the exact words that differ inside a changed line
+---
+--- The paint follows whatever base gitsigns is on. During a review that is the
+--- pull request; the rest of the time it is the git index.
+---
+--- It is a toggle because the deleted lines push the real code down the
+--- screen. Turn it on to read a change, off to read the file.
+local painted = false
+
+function M.toggle_diff()
+  local ok, gs = pcall(require, "gitsigns")
+  if not ok then
+    err("gitsigns is not loaded")
+    return false
   end
-  require("which-key").show({ keys = leader .. "r", loop = true })
+  painted = not painted
+  gs.toggle_deleted(painted)
+  gs.toggle_linehl(painted)
+  gs.toggle_word_diff(painted)
+  -- No refresh() call: gitsigns subscribes to these three config keys and
+  -- repaints by itself. Calling refresh() here would redo that work.
+  if painted then
+    info(("diff painted (vs %s)"):format(state.label or "the index"))
+  else
+    info("diff paint off")
+  end
+  return painted
+end
+
+--- @return boolean
+function M.diff_painted()
+  return painted
 end
 
 --- Telescope picker over the files this review touches.

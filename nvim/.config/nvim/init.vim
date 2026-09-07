@@ -739,6 +739,11 @@ EOF
 "   <leader>rs   what am I reviewing?
 "   <leader>rq   stop reviewing, gitsigns goes back to the index
 "
+"   <leader>d    toggle the full diff paint on the file you are reading:
+"                deleted lines, the old text of a changed line, and the words
+"                inside it that differ. This is the part GitHub shows that a
+"                gutter sign cannot.
+"
 "   <C-n> <C-p>  next / previous change ANYWHERE in the PR.
 "                One key, not two: when this file has no further change it
 "                walks on to the next changed file by itself, and wraps.
@@ -773,7 +778,11 @@ nnoremap <silent> <leader>rN <Cmd>lua require("review").prev_change()<CR>
 " "what was that shortcut again?" — it reads the live keymap, so it can
 " never go stale the way a hand-written cheatsheet does.
 nnoremap <silent> <leader>? :lua require("which-key").show({ global = false })<CR>
-nnoremap <silent> <leader>R <Cmd>lua require("review").menu()<CR>
+
+" Render the whole diff on top of the file: the removed lines, the old text of
+" a changed line, and the words inside it that differ. Press it again to get a
+" clean file back. Works during a review and on plain uncommitted work.
+nnoremap <silent> <leader>d <Cmd>lua require("review").toggle_diff()<CR>
 
 " Walk the quickfix list. Wraps at both ends so a long review never dead-ends.
 nnoremap <silent> ]q :try <Bar> cnext <Bar> catch <Bar> cfirst <Bar> endtry<CR>
@@ -793,7 +802,7 @@ if ok_wk then
     { "<leader>rq", desc = "Stop reviewing" },
     { "<leader>rn", desc = "Next change anywhere in the PR" },
     { "<leader>rN", desc = "Previous change anywhere in the PR" },
-    { "<leader>R",  desc = "Review menu that STAYS OPEN (rapid fire)" },
+    { "<leader>d",  desc = "Toggle full diff paint (deleted + old lines)" },
     { "<leader>?",  desc = "Show every key that works in this buffer" },
     { "<C-n>", desc = "Next change in the PR (crosses files)" },
     { "<C-p>", desc = "Previous change in the PR (crosses files)" },
