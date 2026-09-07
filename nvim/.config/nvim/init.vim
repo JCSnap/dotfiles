@@ -4,12 +4,26 @@ let g:loaded_ruby_provider = 0
 
 :set number
 :set relativenumber
+:set nowrap
 :set autoindent
 :set tabstop=4
 :set shiftwidth=4
 :set smarttab
 :set softtabstop=4
 :set mouse=a
+
+" Auto-reload files when changed on disk (e.g. another shell or another nvim
+" session writes the same file). `autoread` only takes effect when an event
+" triggers `:checktime`, so we wire it to focus, buffer-enter, and idle-cursor.
+:set autoread
+augroup auto_reload_on_external_change
+  autocmd!
+  autocmd FocusGained,BufEnter,CursorHold,CursorHoldI * silent! checktime
+  " Notify (briefly) when the buffer was reloaded from disk
+  autocmd FileChangedShellPost * echohl WarningMsg
+        \ | echo "File reloaded — disk version is newer"
+        \ | echohl None
+augroup END
 
 " Treesitter-based folding: collapse functions/classes/blocks to signatures.
 " Files open with all folds expanded; use zM/zR/zo/zc to navigate.
@@ -51,6 +65,9 @@ Plug 'https://github.com/sindrets/diffview.nvim' " Side-by-side diff viewer
 Plug 'https://github.com/3rd/image.nvim' " Real pixels via Kitty graphics protocol
 Plug 'https://github.com/stevearc/aerial.nvim' " Symbol outline / progressive code structure
 Plug 'https://github.com/catppuccin/nvim', { 'as': 'catppuccin' } " Catppuccin theme
+Plug 'ziglang/zig.vim' " Zig syntax, indentation, and formatting
+Plug 'https://github.com/karb94/neoscroll.nvim' " Smooth scrolling
+Plug 'https://github.com/sphamba/smear-cursor.nvim' " Animated cursor trail
 
 call plug#end()
 
@@ -61,16 +78,28 @@ require("nvim-treesitter.configs").setup({
   },
 })
 
+-- render-markdown.nvim setup (in-buffer rendered Markdown)
 require("render-markdown").setup({
-  latex = { enabled = false },
+  heading = {
+    enabled = true,
+    sign = true,
+    position = "overlay",
+    icons = { "󰲡 ", "󰲣 ", "󰲥 ", "󰲧 ", "󰲩 ", "󰲫 " },
+  },
   code = {
+    enabled = true,
+    sign = false,
     style = "full",
-    border = "hide",
-    width = "full",
-    language = true,
-    language_icon = true,
-    language_name = true,
-    inline = true,
+  },
+  bullet = {
+    enabled = true,
+  },
+  checkbox = {
+    enabled = true,
+  },
+  pipe_table = {
+    enabled = true,
+    style = "full",
   },
 })
 EOF
@@ -92,7 +121,8 @@ let g:NERDTreeChDirMode = 0
 
 nnoremap <silent> <leader>e :NERDTreeFocus<CR>
 nnoremap <silent> <leader>t :NERDTreeToggle<CR>
-nnoremap <silent> <leader>m :MarkdownPreviewToggle<CR>
+nnoremap <silent> <leader>mp :MarkdownPreviewToggle<CR>
+nnoremap <silent> <leader>mr :RenderMarkdown toggle<CR>
 
 function! s:IsRealFileBuffer() abort
   return &buftype ==# '' && expand('%:p') !=# '' && filereadable(expand('%:p'))
@@ -525,13 +555,15 @@ wk.add({
   { "<leader>g", group = "git" },
   { "<leader>h", group = "hunk (gitsigns)" },
   { "<leader>l", group = "leetcode" },
+  { "<leader>m", group = "markdown" },
 
   -- Individual leader mappings
   { "<leader>o",  desc = "Aerial: toggle outline pane" },
   { "<leader>fs", desc = "Find symbols (aerial)" },
   { "<leader>e",  desc = "NERDTree: focus" },
   { "<leader>t",  desc = "NERDTree: toggle" },
-  { "<leader>m",  desc = "Markdown preview toggle" },
+  { "<leader>mp", desc = "Markdown browser preview toggle" },
+  { "<leader>mr", desc = "Render-markdown in-buffer toggle" },
   { "<leader>s",  desc = "Format with prettier" },
   { "<leader>L",  desc = "Flash: continue search" },
   { "<leader>T",  desc = "Flash: treesitter nodes" },
@@ -638,3 +670,46 @@ EOF
 
 nnoremap <silent> <leader>o :AerialToggle!<CR>
 nnoremap <silent> <leader>fs :Telescope aerial<CR>
+
+
+" Neoscroll: animate <C-u>/<C-d>/<C-b>/<C-f>/<C-e>/<C-y> and zt/zz/zb.
+" Nothing to learn — the same keys just glide instead of jumping.
+lua << EOF
+local ok_neoscroll, neoscroll = pcall(require, "neoscroll")
+if ok_neoscroll then
+neoscroll.setup({
+  mappings = {
+    "<C-u>", "<C-d>", "<C-b>", "<C-f>",
+    "<C-y>", "<C-e>", "zt", "zz", "zb",
+  },
+  hide_cursor = true,          -- hide the real cursor mid-scroll
+  stop_eof = true,             -- stop at the last line, no overscroll
+  respect_scrolloff = false,
+  cursor_scrolls_alone = true, -- keep moving the cursor when the window cannot scroll
+  duration_multiplier = 0.6,   -- lower = snappier
+  easing = "quadratic",
+  performance_mode = false,
+})
+end
+EOF
+
+" Smear-cursor: draw a trail behind the cursor when it jumps.
+" `transparent_bg_fallback_color` is needed because catppuccin runs with
+" transparent_background, so the plugin cannot read a real background colour.
+lua << EOF
+local ok_smear, smear = pcall(require, "smear_cursor")
+if ok_smear then
+smear.setup({
+  smear_between_buffers = true,
+  smear_between_neighbor_lines = true,
+  scroll_buffer_space = true,
+  legacy_computing_symbols_support = false, -- set true only if your font has them
+  smear_insert_mode = true,
+  transparent_bg_fallback_color = "#1e1e2e", -- catppuccin mocha base
+  stiffness = 0.8,
+  trailing_stiffness = 0.5,
+  trailing_exponent = 0,
+  distance_stop_animating = 0.5,
+})
+end
+EOF
