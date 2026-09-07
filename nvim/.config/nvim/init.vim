@@ -131,8 +131,6 @@ let g:NERDTreeChDirMode = 0
 
 nnoremap <silent> <leader>e :NERDTreeFocus<CR>
 nnoremap <silent> <leader>t :NERDTreeToggle<CR>
-nnoremap <silent> <leader>mp :MarkdownPreviewToggle<CR>
-nnoremap <silent> <leader>mr :RenderMarkdown toggle<CR>
 
 function! s:IsRealFileBuffer() abort
   return &buftype ==# '' && expand('%:p') !=# '' && filereadable(expand('%:p'))
@@ -418,16 +416,8 @@ nnoremap <silent> <leader>fr :call <SID>TelescopeRecentFiles()<CR>
 nnoremap <silent> <leader>fF :call <SID>TelescopeFindFiles()<CR>
 nnoremap <silent> <leader>fg :call <SID>TelescopeLiveGrep()<CR>
 
-" Telescope git pickers
-nnoremap <silent> <leader>gs :lua require('telescope.builtin').git_status()<CR>
-nnoremap <silent> <leader>gc :lua require('telescope.builtin').git_commits()<CR>
-nnoremap <silent> <leader>gb :lua require('telescope.builtin').git_branches()<CR>
-
-" Diffview keybindings
-nnoremap <silent> <leader>gd :DiffviewOpen<CR>
-nnoremap <silent> <leader>gD :DiffviewClose<CR>
-nnoremap <silent> <leader>gh :DiffviewFileHistory<CR>
-nnoremap <silent> <leader>gf :DiffviewFileHistory %<CR>
+" Git lives under <leader>r now. Diffview is still there as :DiffviewOpen and
+" as <leader>rd, and Telescope's git pickers as :Telescope git_status etc.
 
 :set completeopt-=preview " For No Previews
 
@@ -510,13 +500,7 @@ function! ShowDocumentation()
   endif
 endfunction
 
-nnoremap <silent> <leader>s :CocCommand prettier.formatFile<CR>
-
-" Leetcode keybindings
-nnoremap <silent> <leader>lq :Leet<CR>
-nnoremap <silent> <leader>ll :Leet list<CR>
-nnoremap <silent> <leader>lr :Leet run<CR>
-nnoremap <silent> <leader>ls :Leet submit<CR>
+" Prettier is :CocCommand prettier.formatFile. Leetcode is :Leet.
 
 " lua require("noice").setup()
 lua require("which-key").setup()
@@ -562,21 +546,12 @@ wk.add({
 
   -- Leader groups
   { "<leader>f", group = "find (telescope)" },
-  { "<leader>g", group = "git" },
-  { "<leader>h", group = "hunk (gitsigns)" },
-  { "<leader>l", group = "leetcode" },
-  { "<leader>m", group = "markdown" },
 
   -- Individual leader mappings
-  { "<leader>o",  desc = "Aerial: toggle outline pane" },
   { "<leader>fs", desc = "Find symbols (aerial)" },
   { "<leader>e",  desc = "NERDTree: focus" },
   { "<leader>t",  desc = "NERDTree: toggle" },
-  { "<leader>mp", desc = "Markdown browser preview toggle" },
-  { "<leader>mr", desc = "Render-markdown in-buffer toggle" },
-  { "<leader>s",  desc = "Format with prettier" },
-  { "<leader>L",  desc = "Flash: continue search" },
-  { "<leader>T",  desc = "Flash: treesitter nodes" },
+  { "<leader>s",  desc = "Flash: jump again on the last search" },
 })
 EOF
 
@@ -602,12 +577,8 @@ require("gitsigns").setup({
     vim.keymap.set("n", "]c", gs.next_hunk, { buffer = bufnr, desc = "Next hunk" })
     vim.keymap.set("n", "[c", gs.prev_hunk, { buffer = bufnr, desc = "Previous hunk" })
     
-    -- Actions
-    vim.keymap.set("n", "<leader>hs", gs.stage_hunk, { buffer = bufnr, desc = "Stage hunk" })
-    vim.keymap.set("n", "<leader>hr", gs.reset_hunk, { buffer = bufnr, desc = "Reset hunk" })
-    vim.keymap.set("n", "<leader>hp", gs.preview_hunk, { buffer = bufnr, desc = "Preview hunk" })
-    vim.keymap.set("n", "<leader>hb", gs.blame_line, { buffer = bufnr, desc = "Blame line" })
-    vim.keymap.set("n", "<leader>hd", gs.diffthis, { buffer = bufnr, desc = "Diff this" })
+    -- The old <leader>h* actions are gone. :Gitsigns stage_hunk, reset_hunk,
+    -- preview_hunk, blame_line and diffthis still work by name.
   end,
 })
 
@@ -636,12 +607,13 @@ EOF
 
 " Flash keymaps (using lua functions since <Plug> can be unreliable)
 "   s  /  S        forward / backward jump (type chars, pick a label)
-"   <leader>L      continue: re-label the matches from your last `/` search
-"   <leader>T      treesitter: label every AST node, jump to one
+"   <leader>s      same jump again, on the matches of your last `/` search
+"
+" <leader>s and s are the same letter on purpose: s starts a jump, <leader>s
+" repeats one. The old <leader>L had nothing to do with the key that jumps.
 nnoremap <silent> s :lua require("flash").jump()<CR>
 nnoremap <silent> S :lua require("flash").jump({search = {forward = false}})<CR>
-nnoremap <silent> <Leader>L :lua require("flash").jump({continue = true})<CR>
-nnoremap <silent> <Leader>T :lua require("flash").treesitter()<CR>
+nnoremap <silent> <Leader>s :lua require("flash").jump({continue = true})<CR>
 
 
 " Leetcode.nvim configuration
@@ -678,7 +650,7 @@ require("aerial").setup({
 pcall(function() require("telescope").load_extension("aerial") end)
 EOF
 
-nnoremap <silent> <leader>o :AerialToggle!<CR>
+" The outline pane is :AerialToggle. The symbol jumps { and } need no key.
 nnoremap <silent> <leader>fs :Telescope aerial<CR>
 
 
