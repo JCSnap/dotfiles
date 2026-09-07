@@ -773,7 +773,7 @@ nnoremap <silent> <leader>rN <Cmd>lua require("review").prev_change()<CR>
 " "what was that shortcut again?" — it reads the live keymap, so it can
 " never go stale the way a hand-written cheatsheet does.
 nnoremap <silent> <leader>? :lua require("which-key").show({ global = false })<CR>
-nnoremap <silent> <leader>rm :lua require("which-key").show({ keys = "<leader>r", loop = true })<CR>
+nnoremap <silent> <leader>R <Cmd>lua require("review").menu()<CR>
 
 " Walk the quickfix list. Wraps at both ends so a long review never dead-ends.
 nnoremap <silent> ]q :try <Bar> cnext <Bar> catch <Bar> cfirst <Bar> endtry<CR>
@@ -793,7 +793,7 @@ if ok_wk then
     { "<leader>rq", desc = "Stop reviewing" },
     { "<leader>rn", desc = "Next change anywhere in the PR" },
     { "<leader>rN", desc = "Previous change anywhere in the PR" },
-    { "<leader>rm", desc = "Review menu that stays open (rapid fire)" },
+    { "<leader>R",  desc = "Review menu that STAYS OPEN (rapid fire)" },
     { "<leader>?",  desc = "Show every key that works in this buffer" },
     { "<C-n>", desc = "Next change in the PR (crosses files)" },
     { "<C-p>", desc = "Previous change in the PR (crosses files)" },

@@ -451,7 +451,7 @@ function M.winbar()
     parts[#parts + 1] = hidx and ("  hunk %d/%d"):format(hidx, hcount)
       or ("  %d hunks"):format(hcount)
   end
-  parts[#parts + 1] = "%=%#Comment#^N next  ^P prev  <leader>r menu  <leader>? keys %#Normal#"
+  parts[#parts + 1] = "%=%#Comment#^N next  ^P prev  <leader>? all keys %#Normal#"
   return table.concat(parts)
 end
 
@@ -498,6 +498,20 @@ function M._disable_winbar()
       end
     end)
   end
+end
+
+--- Open the review menu and KEEP it open, so several review keys can be
+--- pressed in a row without re-pressing the leader.
+---
+--- It must be bound OUTSIDE the <leader>r prefix. Bound inside it (the old
+--- <leader>rm) the key was circular: it opened the very menu you had to be
+--- looking at to press it, so it read as dead.
+function M.menu()
+  local leader = vim.g.mapleader
+  if not leader or leader == "" then
+    leader = "\\"
+  end
+  require("which-key").show({ keys = leader .. "r", loop = true })
 end
 
 --- Telescope picker over the files this review touches.
