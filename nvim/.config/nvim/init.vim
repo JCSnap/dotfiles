@@ -544,6 +544,10 @@ wk.add({
   { "]c", desc = "Next git hunk" },
   { "[c", desc = "Previous git hunk" },
 
+  -- Not under leader, but the keys that matter most
+  { "s", desc = "Flash: jump forward (type chars, pick a label)" },
+  { "S", desc = "Flash: jump backward" },
+
   -- Leader groups
   { "<leader>f", group = "find (telescope)" },
 
@@ -551,7 +555,6 @@ wk.add({
   { "<leader>fs", desc = "Find symbols (aerial)" },
   { "<leader>e",  desc = "NERDTree: focus" },
   { "<leader>t",  desc = "NERDTree: toggle" },
-  { "<leader>s",  desc = "Flash: jump again on the last search" },
 })
 EOF
 
@@ -607,13 +610,13 @@ EOF
 
 " Flash keymaps (using lua functions since <Plug> can be unreliable)
 "   s  /  S        forward / backward jump (type chars, pick a label)
-"   <leader>s      same jump again, on the matches of your last `/` search
 "
-" <leader>s and s are the same letter on purpose: s starts a jump, <leader>s
-" repeats one. The old <leader>L had nothing to do with the key that jumps.
+" There is no leader key for this. The old <leader>L / <leader>s passed
+" continue = true, which means "reuse the last search" — so the previous word
+" was still in the prompt. Drop that and the key is an exact copy of s, which
+" already starts clean and already searches every open window.
 nnoremap <silent> s :lua require("flash").jump()<CR>
 nnoremap <silent> S :lua require("flash").jump({search = {forward = false}})<CR>
-nnoremap <silent> <Leader>s :lua require("flash").jump({continue = true})<CR>
 
 
 " Leetcode.nvim configuration
