@@ -659,7 +659,18 @@ EOF
 " true) and reads every open window (search.multi_window), so a match above the
 " cursor gets a label too. No continue = true here: that reuses the last
 " search, which left the previous word sitting in the prompt.
-nnoremap <silent> <Leader>s :lua require("flash").jump()<CR>
+"
+" This has to be a lua callback, not `:lua require("flash").jump()<CR>`.
+" Flash decides "this is a repeat" by watching every key for a `.` (that is how
+" the `.` command repeats a jump). A string right-hand side is fed back as
+" keys, and `require("flash")` contains a dot, so the mapping told flash it was
+" repeating itself and flash handed back the previous search. Flash clears the
+" flag on the next tick, but the jump runs first, inside the same keypress.
+lua << EOF
+vim.keymap.set("n", "<leader>s", function()
+  require("flash").jump()
+end, { silent = true, desc = "Flash: jump to any word on screen" })
+EOF
 
 
 " Leetcode.nvim configuration
