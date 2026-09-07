@@ -723,3 +723,58 @@ smear.setup({
 })
 end
 EOF
+
+" ---------------------------------------------------------------------------
+" PR review inside the whole project (lua/review.lua)
+"
+" GitHub shows a diff. This shows the repository with the diff painted on it.
+" It works by pointing gitsigns' diff base at the pull request's merge base,
+" so every buffer you open shows that PR's changes in the gutter.
+"
+"   <leader>rp   pick an open PR, check it out, start reviewing
+"   <leader>rr   review this branch against a ref (default origin/staging)
+"   <leader>rf   changed files in this review (Telescope, delta preview)
+"   <leader>rh   every hunk of every file -> quickfix
+"   <leader>rd   side-by-side Diffview of the whole range
+"   <leader>rs   what am I reviewing?
+"   <leader>rq   stop reviewing, gitsigns goes back to the index
+"
+"   ]c  [c       next / previous hunk in this file
+"   ]q  [q       next / previous hunk across the whole PR (quickfix)
+" ---------------------------------------------------------------------------
+command! -nargs=1 ReviewPR lua require("review").start_pr(<q-args>)
+command! -nargs=? Review lua require("review").start(<q-args> == "" and "origin/staging" or <q-args>)
+command! ReviewEnd lua require("review").stop()
+command! ReviewStatus lua require("review").status()
+command! ReviewFiles lua require("review").files()
+command! ReviewHunks lua require("review").hunks()
+
+nnoremap <silent> <leader>rp :lua require("review").pick_pr()<CR>
+nnoremap <silent> <leader>rf :lua require("review").files()<CR>
+nnoremap <silent> <leader>rh :lua require("review").hunks()<CR>
+nnoremap <silent> <leader>rd :lua require("review").diffview()<CR>
+nnoremap <silent> <leader>rs :lua require("review").status()<CR>
+nnoremap <silent> <leader>rq :lua require("review").stop()<CR>
+nnoremap <leader>rr :Review origin/staging
+
+" Walk the quickfix list. Wraps at both ends so a long review never dead-ends.
+nnoremap <silent> ]q :try <Bar> cnext <Bar> catch <Bar> cfirst <Bar> endtry<CR>
+nnoremap <silent> [q :try <Bar> cprev <Bar> catch <Bar> clast <Bar> endtry<CR>
+
+lua << EOF
+local ok_wk, wk = pcall(require, "which-key")
+if ok_wk then
+  wk.add({
+    { "<leader>r",  group = "review (PR)" },
+    { "<leader>rp", desc = "Pick an open PR and review it" },
+    { "<leader>rr", desc = "Review this branch against a ref" },
+    { "<leader>rf", desc = "Changed files in this review" },
+    { "<leader>rh", desc = "All hunks in this review -> quickfix" },
+    { "<leader>rd", desc = "Diffview of the whole review range" },
+    { "<leader>rs", desc = "Review status" },
+    { "<leader>rq", desc = "Stop reviewing" },
+    { "]q", desc = "Next quickfix entry (next hunk in the PR)" },
+    { "[q", desc = "Previous quickfix entry" },
+  })
+end
+EOF
