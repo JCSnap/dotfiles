@@ -119,6 +119,21 @@ let g:NERDTreeDirArrowExpandable="+"
 let g:NERDTreeDirArrowCollapsible="~"
 let g:NERDTreeShowHidden=1
 
+" Deep trees. An app-router path is ~14 folders deep, and every level costs
+" two columns of indent, so a 31-column pane leaves about ten characters for
+" the name. Two settings and three keys fix that:
+"
+"   C   make the folder under the cursor the top of the tree. All the indent
+"       above it goes away. This is the real answer to a deep path.
+"   u   go back up one root.   U  same, but keep the folder you were in open.
+"   CD  put the root back at the working directory.
+"   A   zoom the tree to the full window. Press again to shrink it back.
+"
+" Single-child folders already cascade onto one line (mark/[submissionId]/),
+" which is why the chain is shorter than the path.
+let g:NERDTreeWinSize=40
+let g:NERDTreeMinimalUI=1
+
 " Auto start NERD tree when opening a directory
 autocmd VimEnter * if argc() == 1 && isdirectory(argv()[0]) && !exists("s:std_in") | exe 'NERDTree' argv()[0] | wincmd p | ene | wincmd p | endif
 
@@ -553,6 +568,34 @@ wk.add({
   { "<leader>fs", desc = "Find symbols (aerial)" },
   { "<leader>e",  desc = "NERDTree: focus" },
   { "<leader>t",  desc = "NERDTree: toggle" },
+})
+EOF
+
+" NERDTree: name its own keys inside the tree buffer, so <leader>? lists them
+" with a description instead of a bare letter.
+lua << EOF
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "nerdtree",
+  callback = function(args)
+    local ok, wk = pcall(require, "which-key")
+    if not ok then
+      return
+    end
+    wk.add({
+      buffer = args.buf,
+      { "C", desc = "Root: make this folder the top of the tree" },
+      { "u", desc = "Root: up one folder" },
+      { "U", desc = "Root: up one folder, keep this one open" },
+      { "CD", desc = "Root: back to the working directory" },
+      { "A", desc = "Zoom the tree to full width (press again to shrink)" },
+      { "p", desc = "Go to the parent folder" },
+      { "P", desc = "Go to the root" },
+      { "x", desc = "Close this folder" },
+      { "X", desc = "Close everything under this folder" },
+      { "R", desc = "Refresh the tree" },
+      { "I", desc = "Show or hide dotfiles" },
+    })
+  end,
 })
 EOF
 
