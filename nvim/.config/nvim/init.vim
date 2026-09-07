@@ -739,8 +739,13 @@ EOF
 "   <leader>rs   what am I reviewing?
 "   <leader>rq   stop reviewing, gitsigns goes back to the index
 "
-"   ]c  [c       next / previous hunk in this file
-"   ]q  [q       next / previous hunk across the whole PR (quickfix)
+"   <C-n> <C-p>  next / previous change ANYWHERE in the PR.
+"                One key, not two: when this file has no further change it
+"                walks on to the next changed file by itself, and wraps.
+"
+" Still there if you want them, but you no longer need to remember them:
+"   ]c  [c       next / previous hunk, this file only
+"   ]q  [q       next / previous quickfix entry
 " ---------------------------------------------------------------------------
 command! -nargs=1 ReviewPR lua require("review").start_pr(<q-args>)
 command! -nargs=? Review lua require("review").start(<q-args> == "" and "origin/staging" or <q-args>)
@@ -756,6 +761,19 @@ nnoremap <silent> <leader>rd :lua require("review").diffview()<CR>
 nnoremap <silent> <leader>rs :lua require("review").status()<CR>
 nnoremap <silent> <leader>rq :lua require("review").stop()<CR>
 nnoremap <leader>rr :Review origin/staging
+
+" One key for "next change", wherever it is. Falls through to the built-in
+" line motion when no review is running, so nothing is lost.
+nnoremap <silent> <C-n> <Cmd>lua if not require("review").next_change() then vim.cmd("normal! j") end<CR>
+nnoremap <silent> <C-p> <Cmd>lua if not require("review").prev_change() then vim.cmd("normal! k") end<CR>
+nnoremap <silent> <leader>rn <Cmd>lua require("review").next_change()<CR>
+nnoremap <silent> <leader>rN <Cmd>lua require("review").prev_change()<CR>
+
+" Show every key that works in THIS buffer, right now. This is the answer to
+" "what was that shortcut again?" — it reads the live keymap, so it can
+" never go stale the way a hand-written cheatsheet does.
+nnoremap <silent> <leader>? :lua require("which-key").show({ global = false })<CR>
+nnoremap <silent> <leader>rm :lua require("which-key").show({ keys = "<leader>r", loop = true })<CR>
 
 " Walk the quickfix list. Wraps at both ends so a long review never dead-ends.
 nnoremap <silent> ]q :try <Bar> cnext <Bar> catch <Bar> cfirst <Bar> endtry<CR>
@@ -773,7 +791,13 @@ if ok_wk then
     { "<leader>rd", desc = "Diffview of the whole review range" },
     { "<leader>rs", desc = "Review status" },
     { "<leader>rq", desc = "Stop reviewing" },
-    { "]q", desc = "Next quickfix entry (next hunk in the PR)" },
+    { "<leader>rn", desc = "Next change anywhere in the PR" },
+    { "<leader>rN", desc = "Previous change anywhere in the PR" },
+    { "<leader>rm", desc = "Review menu that stays open (rapid fire)" },
+    { "<leader>?",  desc = "Show every key that works in this buffer" },
+    { "<C-n>", desc = "Next change in the PR (crosses files)" },
+    { "<C-p>", desc = "Previous change in the PR (crosses files)" },
+    { "]q", desc = "Next quickfix entry" },
     { "[q", desc = "Previous quickfix entry" },
   })
 end

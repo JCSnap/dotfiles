@@ -187,6 +187,7 @@ function M.start(base_ref, label)
     return
   end
 
+  M._enable_winbar()
   info(("%s — %d files changed (%s)"):format(state.label, #state.files, merge_base:sub(1, 8)))
   if #state.files > 0 then
     M.files()
@@ -236,6 +237,7 @@ function M.stop()
     return
   end
   set_gitsigns_base(nil)
+  M._disable_winbar()
   local label = state.label
   state = { files = {} }
   info("ended review of " .. tostring(label))
@@ -256,6 +258,247 @@ function M.state()
 end
 
 -- ------------------------------------------------------------- navigation --
+
+--- Index of `path` in the changed-file list, or nil.
+--- @param rel string repo-relative path
+--- @return integer?
+local function file_index(rel)
+  for i, f in ipairs(state.files) do
+    if f.path == rel then
+      return i
+    end
+  end
+  return nil
+end
+
+--- Repo-relative path of the current buffer, or nil when it is not a file
+--- inside the repository under review.
+--- @return string?
+local function current_rel()
+  if not state.root then
+    return nil
+  end
+  local name = vim.api.nvim_buf_get_name(0)
+  if name == "" or vim.bo.buftype ~= "" then
+    return nil
+  end
+  local abs = vim.fn.fnamemodify(name, ":p")
+  local root = state.root .. "/"
+  if abs:sub(1, #root) ~= root then
+    return nil
+  end
+  return abs:sub(#root + 1)
+end
+
+--- Hunks of the current buffer, sorted by line. Empty when gitsigns has not
+--- attached yet, which is normal for the first moments after :edit.
+--- @return table[]
+local function buf_hunks()
+  local ok, gs = pcall(require, "gitsigns")
+  if not ok then
+    return {}
+  end
+  local hunks = gs.get_hunks(0) or {}
+  table.sort(hunks, function(a, b)
+    return a.added.start < b.added.start
+  end)
+  return hunks
+end
+
+--- Open a changed file at one of its ends.
+--- @param idx integer index into state.files
+--- @param which 'first'|'last'
+local function open_file_at(idx, which)
+  local f = state.files[idx]
+  if not f then
+    return false
+  end
+  local abs = state.root .. "/" .. f.path
+  if vim.fn.filereadable(abs) == 0 then
+    return false -- deleted in this change; there is no buffer to land in
+  end
+  vim.cmd("edit " .. vim.fn.fnameescape(abs))
+
+  -- gitsigns attaches asynchronously, so ask git for the line instead.
+  local out = git({ "diff", "-U0", state.base, "--", f.path })
+  local starts = {}
+  for line in (out or ""):gmatch("[^\n]+") do
+    local n = line:match("^@@ %-%d+[,%d]* %+(%d+)")
+    if n then
+      starts[#starts + 1] = math.max(tonumber(n) or 1, 1)
+    end
+  end
+  local lnum = which == "last" and starts[#starts] or starts[1]
+  pcall(vim.api.nvim_win_set_cursor, 0, { lnum or 1, 0 })
+  vim.cmd("normal! zz")
+  return true
+end
+
+--- Step to the next or previous change in the whole review.
+---
+--- This is deliberately ONE motion rather than the usual two (`]c` inside a
+--- file, `]q` across files). When the current file has no further hunk it
+--- walks on to the next changed file by itself, and wraps at the end. So a
+--- reviewer only ever needs one key.
+---
+--- @param dir 1|-1
+local function step(dir)
+  if not state.base then
+    -- No review running: behave like the key normally does.
+    return false
+  end
+
+  local rel = current_rel()
+  local hunks = rel and buf_hunks() or {}
+  local line = vim.api.nvim_win_get_cursor(0)[1]
+
+  -- 1. Try to stay inside this file.
+  if dir == 1 then
+    for _, h in ipairs(hunks) do
+      if h.added.start > line then
+        pcall(vim.api.nvim_win_set_cursor, 0, { math.max(h.added.start, 1), 0 })
+        vim.cmd("normal! zz")
+        return true
+      end
+    end
+  else
+    for i = #hunks, 1, -1 do
+      local h = hunks[i]
+      if h.added.start < line then
+        pcall(vim.api.nvim_win_set_cursor, 0, { math.max(h.added.start, 1), 0 })
+        vim.cmd("normal! zz")
+        return true
+      end
+    end
+  end
+
+  -- 2. Walk to another changed file, skipping ones we cannot open.
+  if #state.files == 0 then
+    info("nothing changed in this review")
+    return true
+  end
+  local idx = rel and file_index(rel)
+  if not idx then
+    -- Cursor is outside the review. Enter it at the appropriate end.
+    idx = dir == 1 and 0 or (#state.files + 1)
+  end
+
+  for _ = 1, #state.files do
+    idx = idx + dir
+    if idx > #state.files then
+      idx = 1
+    elseif idx < 1 then
+      idx = #state.files
+    end
+    if open_file_at(idx, dir == 1 and "first" or "last") then
+      info(("%s  (%d/%d)"):format(state.files[idx].path, idx, #state.files))
+      return true
+    end
+  end
+  info("no other file in this review can be opened")
+  return true
+end
+
+--- Next change anywhere in the review.
+function M.next_change()
+  return step(1)
+end
+
+--- Previous change anywhere in the review.
+function M.prev_change()
+  return step(-1)
+end
+
+--- Where am I? Used by the winbar.
+--- @return integer? file_idx, integer file_count, integer? hunk_idx, integer hunk_count
+function M.position()
+  local rel = current_rel()
+  local idx = rel and file_index(rel)
+  local hunks = buf_hunks()
+  local line = vim.api.nvim_win_get_cursor(0)[1]
+  local hidx
+  for i, h in ipairs(hunks) do
+    local last = h.added.start + math.max(h.added.count, 1) - 1
+    if line >= h.added.start and line <= last then
+      hidx = i
+      break
+    end
+  end
+  return idx, #state.files, hidx, #hunks
+end
+
+--- Winbar shown while a review is running.
+---
+--- It exists so nothing has to be remembered: the label says what is under
+--- review, the counters say where you are, and the tail names the two keys
+--- that move you. Returns "" for anything that is not a reviewed file, so
+--- pickers and the file tree stay clean.
+--- @return string
+function M.winbar()
+  if not state.base then
+    return ""
+  end
+  local rel = current_rel()
+  if not rel then
+    return ""
+  end
+  local fidx, fcount, hidx, hcount = M.position()
+  local parts = {
+    "%#DiffText# " .. tostring(state.label) .. " %#Normal#",
+    fidx and ("  file %d/%d"):format(fidx, fcount) or ("  (not in this review, %d files)"):format(fcount),
+  }
+  if hcount > 0 then
+    parts[#parts + 1] = hidx and ("  hunk %d/%d"):format(hidx, hcount)
+      or ("  %d hunks"):format(hcount)
+  end
+  parts[#parts + 1] = "%=%#Comment#^N next  ^P prev  <leader>r menu  <leader>? keys %#Normal#"
+  return table.concat(parts)
+end
+
+local WINBAR = "%{%v:lua.require'review'.winbar()%}"
+local winbar_group
+
+--- Put the review winbar only on windows that show a reviewed file.
+--- Setting the option globally would cost every window a row, including
+--- NERDTree and the Telescope preview, so it is applied per window.
+function M._enable_winbar()
+  winbar_group = vim.api.nvim_create_augroup("ReviewWinbar", { clear = true })
+  local function apply()
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      if vim.api.nvim_win_is_valid(win) then
+        vim.api.nvim_win_call(win, function()
+          local want = state.base ~= nil and current_rel() ~= nil
+          local cur = vim.wo[win].winbar
+          if want and cur ~= WINBAR then
+            vim.wo[win].winbar = WINBAR
+          elseif not want and cur == WINBAR then
+            vim.wo[win].winbar = ""
+          end
+        end)
+      end
+    end
+  end
+  vim.api.nvim_create_autocmd({ "BufWinEnter", "WinEnter", "WinNew", "BufEnter" }, {
+    group = winbar_group,
+    callback = vim.schedule_wrap(apply),
+  })
+  apply()
+end
+
+--- Take the winbar off every window again.
+function M._disable_winbar()
+  if winbar_group then
+    pcall(vim.api.nvim_del_augroup_by_id, winbar_group)
+    winbar_group = nil
+  end
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    pcall(function()
+      if vim.wo[win].winbar == WINBAR then
+        vim.wo[win].winbar = ""
+      end
+    end)
+  end
+end
 
 --- Telescope picker over the files this review touches.
 --- Selecting one opens the real file at its first change, in the real project.
