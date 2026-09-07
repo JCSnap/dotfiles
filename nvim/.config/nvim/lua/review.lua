@@ -19,7 +19,8 @@ local M = {}
 
 --- @class Review.State
 --- @field base string?     merge-base sha we diff against
---- @field label string?    human label, e.g. "PR #1234"
+--- @field label string?    short label for the winbar, e.g. "PR #1234"
+--- @field title string?    long name, e.g. the pull request title
 --- @field root string?     repository toplevel
 --- @field files Review.File[]
 local state = { files = {} }
@@ -163,8 +164,9 @@ end
 
 --- Begin a review of everything this branch adds on top of `base_ref`.
 --- @param base_ref string  e.g. "origin/staging"
---- @param label string?
-function M.start(base_ref, label)
+--- @param label string?  short, for the winbar
+--- @param title string?  long, for status messages only
+function M.start(base_ref, label, title)
   state.root = repo_root()
   if not state.root then
     err("not inside a git repository")
@@ -180,6 +182,7 @@ function M.start(base_ref, label)
 
   state.base = merge_base
   state.label = label or base_ref
+  state.title = title
   load_files()
 
   if not set_gitsigns_base(merge_base) then
@@ -188,7 +191,12 @@ function M.start(base_ref, label)
   end
 
   M._enable_winbar()
-  info(("%s — %d files changed (%s)"):format(state.label, #state.files, merge_base:sub(1, 8)))
+  info(("%s%s — %d files changed (%s)"):format(
+    state.label,
+    title and ("  " .. title) or "",
+    #state.files,
+    merge_base:sub(1, 8)
+  ))
   if #state.files > 0 then
     M.files()
   end
@@ -227,7 +235,10 @@ function M.start_pr(number)
   -- The local branch moved under any open buffer, so reload from disk.
   vim.cmd("silent! checktime")
 
-  M.start("origin/" .. pr.baseRefName, ("PR #%d %s"):format(pr.number, pr.title))
+  -- The number is the label, the title is not. The winbar is one row wide and
+  -- a long title pushes the key hints off the end of it. #1234 is enough to
+  -- know which review you are in; :ReviewStatus prints the title.
+  M.start("origin/" .. pr.baseRefName, ("PR #%d"):format(pr.number), pr.title)
 end
 
 --- End the review and send gitsigns back to diffing against the index.
@@ -249,7 +260,12 @@ function M.status()
     info("no review active")
     return
   end
-  info(("%s\nbase %s\n%d files changed"):format(state.label, state.base:sub(1, 12), #state.files))
+  info(("%s%s\nbase %s\n%d files changed"):format(
+    state.label,
+    state.title and ("  " .. state.title) or "",
+    state.base:sub(1, 12),
+    #state.files
+  ))
 end
 
 --- @return Review.State
@@ -427,6 +443,12 @@ function M.position()
   return idx, #state.files, hidx, #hunks
 end
 
+--- Longest label the winbar will print before it cuts one.
+local LABEL_MAX = 24
+
+--- Below this window width the key hints are dropped.
+local HINT_MIN_WIDTH = 90
+
 --- Winbar shown while a review is running.
 ---
 --- It exists so nothing has to be remembered: the label says what is under
@@ -443,15 +465,29 @@ function M.winbar()
     return ""
   end
   local fidx, fcount, hidx, hcount = M.position()
+  -- The winbar is one row. A long label eats the key hints at the far end, so
+  -- cut it here rather than let the row truncate and drop them. "%" would be
+  -- read as a statusline item, so it is escaped.
+  local label = tostring(state.label)
+  if vim.fn.strchars(label) > LABEL_MAX then
+    label = vim.fn.strcharpart(label, 0, LABEL_MAX - 1) .. "…"
+  end
   local parts = {
-    "%#DiffText# " .. tostring(state.label) .. " %#Normal#",
+    "%#DiffText# " .. label:gsub("%%", "%%%%") .. " %#Normal#",
     fidx and ("  file %d/%d"):format(fidx, fcount) or ("  (not in this review, %d files)"):format(fcount),
   }
   if hcount > 0 then
     parts[#parts + 1] = hidx and ("  hunk %d/%d"):format(hidx, hcount)
       or ("  %d hunks"):format(hcount)
   end
-  parts[#parts + 1] = "%=%#Comment#^N next  ^P prev  <leader>d diff  <leader>? all keys %#Normal#"
+  -- Two literal spaces before %=: the separator collapses to nothing on a
+  -- narrow window, which ran "3 hunks" straight into "^N next".
+  --
+  -- A narrow window cannot hold the counters and the hints. The counters win:
+  -- they say where you are, and <leader>? still lists every key on demand.
+  if vim.api.nvim_win_get_width(0) >= HINT_MIN_WIDTH then
+    parts[#parts + 1] = "  %=%#Comment#^N next  ^P prev  <leader>d diff  <leader>? all keys %#Normal#"
+  end
   return table.concat(parts)
 end
 
