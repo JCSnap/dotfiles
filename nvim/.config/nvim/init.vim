@@ -76,6 +76,16 @@ require("nvim-treesitter.configs").setup({
   highlight = {
     enable = true,
   },
+  -- A missing parser silently disables treesitter folding AND aerial's
+  -- symbol outline, which is what breaks the `{` / `}` symbol jumps.
+  -- auto_install grabs a parser the first time you open that filetype.
+  auto_install = true,
+  ensure_installed = {
+    "tsx", "typescript", "javascript", "python", "lua", "vim", "vimdoc",
+    "json", "yaml", "toml", "html", "css", "scss", "markdown",
+    "markdown_inline", "bash", "regex", "comment", "sql", "prisma",
+    "dockerfile", "go", "rust",
+  },
 })
 
 -- render-markdown.nvim setup (in-buffer rendered Markdown)
