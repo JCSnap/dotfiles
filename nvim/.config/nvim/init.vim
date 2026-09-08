@@ -794,6 +794,8 @@ EOF
 "                inside it that differ. This is the part GitHub shows that a
 "                gutter sign cannot.
 "
+"   <C-j> <C-k>  next / previous changed FILE. One press per file.
+"
 "   <C-n> <C-p>  next / previous change ANYWHERE in the PR.
 "                One key, not two: when this file has no further change it
 "                walks on to the next changed file by itself, and wraps.
@@ -823,6 +825,13 @@ nnoremap <silent> <C-n> <Cmd>lua if not require("review").next_change() then vim
 nnoremap <silent> <C-p> <Cmd>lua if not require("review").prev_change() then vim.cmd("normal! k") end<CR>
 nnoremap <silent> <leader>rn <Cmd>lua require("review").next_change()<CR>
 nnoremap <silent> <leader>rN <Cmd>lua require("review").prev_change()<CR>
+
+" One file per press, not one hunk per press. On a wide pull request <C-n>
+" makes you walk every hunk of a file before it moves on; these skip straight
+" to the next changed file. Same fallback rule as <C-n>: with no review
+" running they behave like plain j and k.
+nnoremap <silent> <C-j> <Cmd>lua if not require("review").next_file() then vim.cmd("normal! j") end<CR>
+nnoremap <silent> <C-k> <Cmd>lua if not require("review").prev_file() then vim.cmd("normal! k") end<CR>
 
 " Show every key that works in THIS buffer, right now. This is the answer to
 " "what was that shortcut again?" — it reads the live keymap, so it can
@@ -856,6 +865,8 @@ if ok_wk then
     { "<leader>?",  desc = "Show every key that works in this buffer" },
     { "<C-n>", desc = "Next change in the PR (crosses files)" },
     { "<C-p>", desc = "Previous change in the PR (crosses files)" },
+    { "<C-j>", desc = "Next changed FILE in the PR" },
+    { "<C-k>", desc = "Previous changed FILE in the PR" },
     { "]q", desc = "Next quickfix entry" },
     { "[q", desc = "Previous quickfix entry" },
   })

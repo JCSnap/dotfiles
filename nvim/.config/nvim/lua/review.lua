@@ -406,6 +406,42 @@ end
 --- reviewer only ever needs one key.
 ---
 --- @param dir 1|-1
+--- Jump to the next or previous changed FILE, skipping ones we cannot open.
+---
+--- This is the second half of step(). step() looks inside the current file
+--- first, so it costs one press per hunk. This one always leaves the file,
+--- which is what you want on a wide pull request.
+--- @param dir 1|-1
+--- @return boolean handled
+local function step_file(dir)
+  if #state.files == 0 then
+    info("nothing changed in this review")
+    return true
+  end
+
+  local rel = current_rel()
+  local idx = rel and file_index(rel)
+  if not idx then
+    -- Cursor is outside the review. Enter it at the appropriate end.
+    idx = dir == 1 and 0 or (#state.files + 1)
+  end
+
+  for _ = 1, #state.files do
+    idx = idx + dir
+    if idx > #state.files then
+      idx = 1
+    elseif idx < 1 then
+      idx = #state.files
+    end
+    if open_file_at(idx, dir == 1 and "first" or "last") then
+      info(("%s  (%d/%d)"):format(state.files[idx].path, idx, #state.files))
+      return true
+    end
+  end
+  info("no other file in this review can be opened")
+  return true
+end
+
 local function step(dir)
   if not state.base then
     -- No review running: behave like the key normally does.
@@ -436,31 +472,8 @@ local function step(dir)
     end
   end
 
-  -- 2. Walk to another changed file, skipping ones we cannot open.
-  if #state.files == 0 then
-    info("nothing changed in this review")
-    return true
-  end
-  local idx = rel and file_index(rel)
-  if not idx then
-    -- Cursor is outside the review. Enter it at the appropriate end.
-    idx = dir == 1 and 0 or (#state.files + 1)
-  end
-
-  for _ = 1, #state.files do
-    idx = idx + dir
-    if idx > #state.files then
-      idx = 1
-    elseif idx < 1 then
-      idx = #state.files
-    end
-    if open_file_at(idx, dir == 1 and "first" or "last") then
-      info(("%s  (%d/%d)"):format(state.files[idx].path, idx, #state.files))
-      return true
-    end
-  end
-  info("no other file in this review can be opened")
-  return true
+  -- 2. Walk to another changed file.
+  return step_file(dir)
 end
 
 --- Next change anywhere in the review.
@@ -471,6 +484,24 @@ end
 --- Previous change anywhere in the review.
 function M.prev_change()
   return step(-1)
+end
+
+--- Next changed file. Lands on its first hunk. Wraps at the end.
+--- @return boolean handled  false when no review is running
+function M.next_file()
+  if not state.base then
+    return false
+  end
+  return step_file(1)
+end
+
+--- Previous changed file. Lands on its last hunk. Wraps at the start.
+--- @return boolean handled  false when no review is running
+function M.prev_file()
+  if not state.base then
+    return false
+  end
+  return step_file(-1)
 end
 
 --- Where am I? Used by the winbar.
