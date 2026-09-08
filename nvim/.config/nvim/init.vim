@@ -144,7 +144,28 @@ let mapleader=" "
 
 let g:NERDTreeChDirMode = 0
 
-nnoremap <silent> <leader>e :NERDTreeFocus<CR>
+" <leader>e flips the focus. In a file it jumps to the tree. In the tree it
+" jumps back to the file you came from. One key, both directions.
+"
+" `wincmd p` goes to the previous window, which is the one you were in last.
+" That is not always safe. It can be 0 when there is no previous window, and it
+" can point at the tree itself after a split. In those cases use `wincmd l`
+" instead: the tree sits on the left, so the file is always to its right.
+function! s:NERDTreeFlipFocus() abort
+  if &filetype !=# 'nerdtree'
+    NERDTreeFocus
+    return
+  endif
+
+  let l:prev = winnr('#')
+  if l:prev > 0 && l:prev != winnr() && getwinvar(l:prev, '&filetype') !=# 'nerdtree'
+    wincmd p
+  else
+    wincmd l
+  endif
+endfunction
+
+nnoremap <silent> <leader>e :call <SID>NERDTreeFlipFocus()<CR>
 nnoremap <silent> <leader>t :NERDTreeToggle<CR>
 
 function! s:IsRealFileBuffer() abort
@@ -566,7 +587,7 @@ wk.add({
   -- Individual leader mappings
   { "<leader>s",  desc = "Flash: jump to any word on screen" },
   { "<leader>fs", desc = "Find symbols (aerial)" },
-  { "<leader>e",  desc = "NERDTree: focus" },
+  { "<leader>e",  desc = "NERDTree: focus, or back to the file" },
   { "<leader>t",  desc = "NERDTree: toggle" },
 })
 EOF
