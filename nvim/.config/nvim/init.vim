@@ -727,6 +727,94 @@ require("aerial").setup({
 
 -- Telescope integration: <leader>O fuzzy-finds symbols across the file.
 pcall(function() require("telescope").load_extension("aerial") end)
+
+-- Aerial ships one tree-sitter query per language, and a query names node types.
+-- When the parser you have installed does not know a node the query names, the
+-- WHOLE query is rejected and nvim throws a stack trace the moment you open such
+-- a file. Two installed parsers drift today: the sql query wants create_policy,
+-- the swift query wants init_declaration. Neither node exists in these parsers.
+--
+-- Losing a whole outline over one bad line is too blunt, and copying the query
+-- into this repo goes stale the next time aerial updates. So parse the query,
+-- and when one pattern is rejected, blank out that pattern and parse again. The
+-- error text carries the line number, so nothing is hard-coded per language.
+-- Blanking rather than deleting keeps every later line number true to the file.
+do
+  local helpers_ok, helpers = pcall(require, "aerial.backends.treesitter.helpers")
+  if helpers_ok then
+    local repaired_cache = {}
+    local MAX_DROPS = 20
+
+    --- The line range of the pattern that holds `lnum`. Patterns in these files
+    --- start at column 0 and are separated by blank lines.
+    --- @return integer first, integer last
+    local function pattern_range(lines, lnum)
+      local first, last = lnum, lnum
+      while first > 1 and lines[first - 1]:match("%S") do
+        first = first - 1
+      end
+      while last < #lines and lines[last + 1]:match("%S") do
+        last = last + 1
+      end
+      return first, last
+    end
+
+    --- The aerial query for `lang` with every rejected pattern removed.
+    --- nil when nothing parses.
+    local function repair(lang)
+      local files = vim.treesitter.query.get_files(lang, "aerial")
+      if #files == 0 then
+        return nil
+      end
+
+      local lines = {}
+      for _, f in ipairs(files) do
+        vim.list_extend(lines, vim.fn.readfile(f))
+      end
+
+      local seen, dropped = {}, 0
+      for _ = 1, MAX_DROPS do
+        local ok, res = pcall(vim.treesitter.query.parse, lang, table.concat(lines, "\n"))
+        if ok then
+          if dropped > 0 then
+            vim.notify(
+              ("aerial: the %s query is ahead of your parser; dropped %d pattern(s)")
+                :format(lang, dropped),
+              vim.log.levels.WARN
+            )
+          end
+          return res
+        end
+
+        -- Every tree-sitter query error reads "... at <line>:<col>. ...".
+        local lnum = tonumber(tostring(res):match("at (%d+):%d+"))
+        if not lnum or not lines[lnum] or seen[lnum] then
+          return nil -- not a pattern we can name, or we already tried it
+        end
+        seen[lnum] = true
+
+        local first, last = pattern_range(lines, lnum)
+        for i = first, last do
+          lines[i] = ""
+        end
+        dropped = dropped + 1
+      end
+      return nil
+    end
+
+    local get_query = helpers.get_query
+    helpers.get_query = function(lang)
+      local ok, q = pcall(get_query, lang)
+      if ok then
+        return q
+      end
+      if repaired_cache[lang] == nil then
+        repaired_cache[lang] = repair(lang) or false
+      end
+      return repaired_cache[lang] or nil
+    end
+  end
+end
 EOF
 
 " The outline pane is :AerialToggle. The symbol jumps { and } need no key.
