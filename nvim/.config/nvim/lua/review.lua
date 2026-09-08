@@ -321,6 +321,53 @@ local function buf_hunks()
   return hunks
 end
 
+--- Step out of the file tree before opening a file.
+---
+--- `:edit` loads the file into the CURRENT window. When the cursor sits in the
+--- NERDTree pane, the tree is replaced by the file and the sidebar is gone. The
+--- Telescope keys already dodge this with GoPrevIfNERDTree(); these pickers are
+--- lua and need their own guard.
+---
+--- Prefer the window you came from. If there is none — you ran `nvim .`, so the
+--- tree is the only window you have touched — take any other normal window.
+--- Floating windows are skipped: a preview is not a place to open a file.
+local function leave_tree()
+  if vim.bo.filetype ~= "nerdtree" then
+    return
+  end
+
+  local cur = vim.api.nvim_get_current_win()
+
+  --- @param win integer
+  --- @return boolean
+  local function usable(win)
+    if win == 0 or win == cur or not vim.api.nvim_win_is_valid(win) then
+      return false
+    end
+    if vim.api.nvim_win_get_config(win).relative ~= "" then
+      return false -- floating
+    end
+    return vim.bo[vim.api.nvim_win_get_buf(win)].filetype ~= "nerdtree"
+  end
+
+  local prev = vim.fn.win_getid(vim.fn.winnr("#"))
+  if usable(prev) then
+    vim.api.nvim_set_current_win(prev)
+    return
+  end
+
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if usable(win) then
+      vim.api.nvim_set_current_win(win)
+      return
+    end
+  end
+
+  -- The tree is all there is. Make somewhere to land.
+  vim.cmd("botright vsplit")
+  vim.cmd("enew")
+end
+
 --- Open a changed file at one of its ends.
 --- @param idx integer index into state.files
 --- @param which 'first'|'last'
@@ -333,6 +380,7 @@ local function open_file_at(idx, which)
   if vim.fn.filereadable(abs) == 0 then
     return false -- deleted in this change; there is no buffer to land in
   end
+  leave_tree()
   vim.cmd("edit " .. vim.fn.fnameescape(abs))
 
   -- gitsigns attaches asynchronously, so ask git for the line instead.
@@ -652,6 +700,7 @@ function M.files()
           end
           local rel = entry.value.path
           local abs = state.root .. "/" .. rel
+          leave_tree()
           if vim.fn.filereadable(abs) == 0 then
             info(rel .. " was deleted in this change — showing the diff instead")
             vim.cmd("DiffviewOpen " .. state.base .. " -- " .. vim.fn.fnameescape(rel))
