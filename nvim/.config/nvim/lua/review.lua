@@ -22,6 +22,7 @@ local M = {}
 --- @field label string?    short label for the winbar, e.g. "PR #1234"
 --- @field title string?    long name, e.g. the pull request title
 --- @field root string?     repository toplevel
+--- @field return_branch string?  branch we were on before `gh pr checkout`
 --- @field files Review.File[]
 local state = { files = {} }
 
@@ -202,6 +203,43 @@ function M.start(base_ref, label, title)
   end
 end
 
+--- Go back to the branch we were on before `gh pr checkout`.
+---
+--- `git switch` refuses when the move would overwrite an edit you have not
+--- committed. That refusal is the point: staying on the PR branch is safer
+--- than losing work, so report it and leave the tree alone.
+---
+--- @param on_exit boolean?  true when nvim is quitting, when notify is not seen
+--- @return string? branch  the name we returned to, nil when we did not move
+local function restore_branch(on_exit)
+  local want = state.return_branch
+  state.return_branch = nil
+  if not want then
+    return nil
+  end
+
+  local now = git({ "rev-parse", "--abbrev-ref", "HEAD" })
+  if now and vim.trim(now) == want then
+    return nil -- already there
+  end
+
+  local _, sw_err = git({ "switch", want })
+  if sw_err then
+    local msg = ("could not switch back to %s: %s"):format(want, sw_err)
+    if on_exit then
+      vim.api.nvim_err_writeln("[review] " .. msg)
+    else
+      err(msg)
+    end
+    return nil
+  end
+
+  if not on_exit then
+    vim.cmd("silent! checktime")
+  end
+  return want
+end
+
 --- Check out a GitHub pull request, then review it against its own base branch.
 --- @param number integer|string
 function M.start_pr(number)
@@ -225,12 +263,31 @@ function M.start_pr(number)
   end
   local pr = vim.json.decode(meta)
 
+  -- Remember where we came from, so ending the review can put us back.
+  -- A detached HEAD has no name to return to, so do not record one.
+  local before = git({ "rev-parse", "--abbrev-ref", "HEAD" })
+  before = before and vim.trim(before) or nil
+  if before == "HEAD" then
+    before = nil
+  end
+
   info(("checking out PR #%d (%s)…"):format(pr.number, pr.headRefName))
   local _, co_err = run({ "gh", "pr", "checkout", tostring(pr.number) }, state.root)
   if co_err then
     err("gh pr checkout failed: " .. co_err)
     return
   end
+
+  state.return_branch = before
+
+  -- `:qa` never calls stop(), so put the branch back on the way out as well.
+  local grp = vim.api.nvim_create_augroup("ReviewReturnBranch", { clear = true })
+  vim.api.nvim_create_autocmd("VimLeavePre", {
+    group = grp,
+    callback = function()
+      restore_branch(true)
+    end,
+  })
 
   -- The local branch moved under any open buffer, so reload from disk.
   vim.cmd("silent! checktime")
@@ -241,17 +298,38 @@ function M.start_pr(number)
   M.start("origin/" .. pr.baseRefName, ("PR #%d"):format(pr.number), pr.title)
 end
 
---- End the review and send gitsigns back to diffing against the index.
-function M.stop()
-  if not state.base then
-    info("no review active")
-    return
+--- End the review, send gitsigns back to the index, and go back to the branch
+--- you were on before the review checked one out.
+---
+--- @param opts { keep: boolean? }?  keep = true stays on the PR branch
+function M.stop(opts)
+  opts = opts or {}
+  local was_active = state.base ~= nil
+
+  if was_active then
+    set_gitsigns_base(nil)
+    M._disable_winbar()
   end
-  set_gitsigns_base(nil)
-  M._disable_winbar()
+
+  local back
+  if not opts.keep then
+    back = restore_branch()
+  end
+
   local label = state.label
   state = { files = {} }
-  info("ended review of " .. tostring(label))
+  pcall(vim.api.nvim_del_augroup_by_name, "ReviewReturnBranch")
+
+  if was_active then
+    info(("ended review of %s%s"):format(
+      tostring(label),
+      back and (" — back on " .. back) or ""
+    ))
+  elseif back then
+    info("back on " .. back)
+  else
+    info("no review active")
+  end
 end
 
 --- Print what is being reviewed.

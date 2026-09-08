@@ -787,7 +787,9 @@ EOF
 "   <leader>rh   every hunk of every file -> quickfix
 "   <leader>rd   side-by-side Diffview of the whole range
 "   <leader>rs   what am I reviewing?
-"   <leader>rq   stop reviewing, gitsigns goes back to the index
+"   <leader>rq   stop reviewing. gitsigns goes back to the index, and
+"                <leader>rp puts you back on the branch you started from.
+"                :ReviewEnd! stops but stays on the PR branch.
 "
 "   <leader>d    toggle the full diff paint on the file you are reading:
 "                deleted lines, the old text of a changed line, and the words
@@ -806,7 +808,7 @@ EOF
 " ---------------------------------------------------------------------------
 command! -nargs=1 ReviewPR lua require("review").start_pr(<q-args>)
 command! -nargs=? Review lua require("review").start(<q-args> == "" and "origin/staging" or <q-args>)
-command! ReviewEnd lua require("review").stop()
+command! -bang ReviewEnd lua require("review").stop({ keep = "<bang>" == "!" })
 command! ReviewStatus lua require("review").status()
 command! ReviewFiles lua require("review").files()
 command! ReviewHunks lua require("review").hunks()
@@ -858,7 +860,7 @@ if ok_wk then
     { "<leader>rh", desc = "All hunks in this review -> quickfix" },
     { "<leader>rd", desc = "Diffview of the whole review range" },
     { "<leader>rs", desc = "Review status" },
-    { "<leader>rq", desc = "Stop reviewing" },
+    { "<leader>rq", desc = "Stop reviewing, and switch back to your branch" },
     { "<leader>rn", desc = "Next change anywhere in the PR" },
     { "<leader>rN", desc = "Previous change anywhere in the PR" },
     { "<leader>d",  desc = "Toggle full diff paint (deleted + old lines)" },
