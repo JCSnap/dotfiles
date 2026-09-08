@@ -298,6 +298,94 @@ function M.start_pr(number)
   M.start("origin/" .. pr.baseRefName, ("PR #%d"):format(pr.number), pr.title)
 end
 
+-- ------------------------------------------------------------- file tree --
+
+-- NERDTree, narrowed to the files this review touches.
+--
+-- NERDTree lets a plugin register a path filter: a function asked about one
+-- path at a time, answering true to hide it. So the whole feature is a set of
+-- allowed paths plus a toggle. No window is opened, closed or moved, so hunk
+-- jumps, <leader>d and every other key keep behaving exactly as before.
+
+--- @type boolean
+local tree_filter = false
+
+--- @type table<string, true>  absolute paths the tree may show
+local tree_allow = {}
+
+--- Build the allow set: every changed file, plus every folder above it up to
+--- the repository root. Without the folders the files have nothing to hang
+--- from, and NERDTree would hide them before you ever saw them.
+local function build_tree_allow()
+  tree_allow = {}
+  if not state.root then
+    return
+  end
+  for _, f in ipairs(state.files) do
+    -- A rename has two names. Show both: the old one is what you knew it as.
+    for _, rel in ipairs({ f.path, f.oldpath }) do
+      local abs = state.root .. "/" .. rel
+      tree_allow[abs] = true
+      local dir = vim.fs.dirname(abs)
+      while dir and #dir >= #state.root do
+        tree_allow[dir] = true
+        if dir == state.root then
+          break
+        end
+        dir = vim.fs.dirname(dir)
+      end
+    end
+  end
+end
+
+--- Turn the NERDTree filter off and put the tree back to normal.
+local function tree_unfilter()
+  if not tree_filter then
+    return
+  end
+  tree_filter = false
+  tree_allow = {}
+  vim.cmd("silent! NERDTreeRefreshRoot")
+end
+
+--- Should NERDTree hide this path? Called once per node per redraw, so this
+--- has to stay a single table lookup.
+--- @param path string  absolute path
+--- @return boolean hide
+function M.tree_hides(path)
+  if not tree_filter then
+    return false
+  end
+  return tree_allow[(path:gsub("/+$", ""))] == nil
+end
+
+--- Flip NERDTree between "only what this review changed" and every file.
+function M.tree_toggle()
+  if tree_filter then
+    tree_unfilter()
+    info("tree: all files")
+    return
+  end
+  if not require_active() then
+    return
+  end
+  if #state.files == 0 then
+    info("nothing changed in this review; leaving the tree alone")
+    return
+  end
+
+  tree_filter = true
+  build_tree_allow()
+  -- A no-op when the tree is closed, and it puts the cursor back where it was.
+  vim.cmd("silent! NERDTreeRefreshRoot")
+  info(("tree: %d changed files only"):format(#state.files))
+end
+
+--- @return boolean  true while NERDTree is narrowed to the review
+function M.tree_filtered()
+  return tree_filter
+end
+
 --- End the review, send gitsigns back to the index, and go back to the branch
 --- you were on before the review checked one out.
 ---
@@ -310,6 +398,8 @@ function M.stop(opts)
     set_gitsigns_base(nil)
     M._disable_winbar()
   end
+
+  tree_unfilter()
 
   local back
   if not opts.keep then
@@ -846,6 +936,22 @@ function M.diffview()
   if not require_active() then
     return
   end
+
+  -- Diffview closes the windows in this tab to build its own layout, and a
+  -- window holding an unsaved buffer refuses to close. Unguarded that arrives
+  -- as an E37 stack trace, which says nothing useful. Name the file instead.
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.api.nvim_win_get_config(win).relative == "" then
+      local buf = vim.api.nvim_win_get_buf(win)
+      if vim.bo[buf].modified then
+        local name = vim.api.nvim_buf_get_name(buf)
+        err(("save first — %s has unsaved changes"):format(
+          name ~= "" and vim.fn.fnamemodify(name, ":.") or "an unnamed buffer"))
+        return
+      end
+    end
+  end
+
   vim.cmd("DiffviewOpen " .. state.base)
 end
 

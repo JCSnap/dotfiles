@@ -42,6 +42,7 @@ Plug 'https://github.com/neoclide/coc.nvim', {'branch': 'release'}  " Auto Compl
 Plug 'https://github.com/ap/vim-css-color' " CSS Color Preview
 Plug 'https://github.com/rafi/awesome-vim-colorschemes' " Retro Scheme
 Plug 'https://github.com/ryanoasis/vim-devicons' " Developer Icons
+Plug 'https://github.com/nvim-tree/nvim-web-devicons' " Icons for lua plugins (diffview, telescope)
 Plug 'https://github.com/github/copilot.vim' " Github Copilot
 Plug 'https://github.com/folke/which-key.nvim' " Which Key
 Plug 'https://github.com/iamcco/markdown-preview.nvim', { 'do': 'cd app && npx --yes yarn install' } " Markdown Preview
@@ -786,6 +787,8 @@ EOF
 "   <leader>rf   changed files in this review (Telescope, delta preview)
 "   <leader>rh   every hunk of every file -> quickfix
 "   <leader>rd   side-by-side Diffview of the whole range
+"   <leader>rt   NERDTree shows only the changed files. Press it again
+"                for the normal tree. Nothing else about the window moves.
 "   <leader>rs   what am I reviewing?
 "   <leader>rq   stop reviewing. gitsigns goes back to the index, and
 "                <leader>rp puts you back on the branch you started from.
@@ -817,6 +820,33 @@ nnoremap <silent> <leader>rp :lua require("review").pick_pr()<CR>
 nnoremap <silent> <leader>rf :lua require("review").files()<CR>
 nnoremap <silent> <leader>rh :lua require("review").hunks()<CR>
 nnoremap <silent> <leader>rd :lua require("review").diffview()<CR>
+
+" NERDTree, narrowed to the pull request.
+"
+" NERDTree asks every registered filter about each path and hides the ones that
+" answer yes. review.lua owns the list of changed files; this is the bridge to
+" it. The filter is inert until <leader>rt turns it on, so a normal NERDTree is
+" untouched when no review is running.
+"
+" The try/catch matters: this runs inside NERDTree's render loop, and an error
+" thrown here would break drawing the tree, not just the filter.
+function! ReviewNERDTreeFilter(params) abort
+  try
+    return luaeval('require("review").tree_hides(_A)', a:params.path.str()) ? 1 : 0
+  catch
+    return 0
+  endtry
+endfunction
+
+" Register on VimEnter, not here. Vim sources plugin/ scripts AFTER the vimrc,
+" so NERDTreeAddPathFilter() does not exist yet at this point in the file.
+augroup ReviewNERDTreeFilterSetup
+  autocmd!
+  autocmd VimEnter * if exists('*NERDTreeAddPathFilter') |
+        \ call NERDTreeAddPathFilter('ReviewNERDTreeFilter') | endif
+augroup END
+
+nnoremap <silent> <leader>rt :lua require("review").tree_toggle()<CR>
 nnoremap <silent> <leader>rs :lua require("review").status()<CR>
 nnoremap <silent> <leader>rq :lua require("review").stop()<CR>
 nnoremap <leader>rr :Review origin/staging
@@ -859,6 +889,7 @@ if ok_wk then
     { "<leader>rf", desc = "Changed files in this review" },
     { "<leader>rh", desc = "All hunks in this review -> quickfix" },
     { "<leader>rd", desc = "Diffview of the whole review range" },
+    { "<leader>rt", desc = "NERDTree: only the changed files (toggle)" },
     { "<leader>rs", desc = "Review status" },
     { "<leader>rq", desc = "Stop reviewing, and switch back to your branch" },
     { "<leader>rn", desc = "Next change anywhere in the PR" },
