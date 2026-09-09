@@ -169,6 +169,71 @@ endfunction
 nnoremap <silent> <leader>e :call <SID>NERDTreeFlipFocus()<CR>
 nnoremap <silent> <leader>t :NERDTreeToggle<CR>
 
+" ---------------------------------------------------------------------------
+" NERDTree: hide the test files
+"
+" Tests sit next to the code they test, so a folder of 6 files reads as 12.
+" <leader>T hides them. Press it again to get them back.
+"
+" NERDTree asks every registered path filter about each path and hides the
+" ones that answer 1. The filter answers 0 until <leader>T turns it on, so a
+" normal tree is untouched.
+"
+" The try/catch matters: this runs inside NERDTree's render loop, and an error
+" thrown here would break drawing the tree, not just the filter.
+" ---------------------------------------------------------------------------
+let g:TestFilesHidden = 0
+
+" A file is a test when its own name says so. The separator before "test" or
+" "spec" stops this from hiding a file like latest.ts.
+let g:TestFilePatterns = [
+      \ '[._-]test\.[A-Za-z]\+$',
+      \ '[._-]spec\.[A-Za-z]\+$',
+      \ '^test_.\+\.py$',
+      \ '^conftest\.py$',
+      \ ]
+
+" A whole folder of tests goes too, with everything under it.
+let g:TestDirNames = ['__tests__', '__snapshots__', '__mocks__', 'tests', 'test']
+
+function! TestFilesNERDTreeFilter(params) abort
+  if !g:TestFilesHidden
+    return 0
+  endif
+  try
+    let l:path = a:params.path
+    let l:name = l:path.getLastPathComponent(0)
+    if l:path.isDirectory
+      return index(g:TestDirNames, l:name) >= 0 ? 1 : 0
+    endif
+    for l:pattern in g:TestFilePatterns
+      if l:name =~# l:pattern
+        return 1
+      endif
+    endfor
+    return 0
+  catch
+    return 0
+  endtry
+endfunction
+
+" Register on VimEnter, not here. Vim sources plugin/ scripts AFTER the vimrc,
+" so NERDTreeAddPathFilter() does not exist yet at this point in the file.
+augroup TestFilesNERDTreeFilterSetup
+  autocmd!
+  autocmd VimEnter * if exists('*NERDTreeAddPathFilter') |
+        \ call NERDTreeAddPathFilter('TestFilesNERDTreeFilter') | endif
+augroup END
+
+function! s:TestFilesToggle() abort
+  let g:TestFilesHidden = !g:TestFilesHidden
+  " A no-op when the tree is closed, and it keeps the cursor where it was.
+  silent! NERDTreeRefreshRoot
+  echo g:TestFilesHidden ? 'tree: test files hidden' : 'tree: all files'
+endfunction
+
+nnoremap <silent> <leader>T :call <SID>TestFilesToggle()<CR>
+
 function! s:IsRealFileBuffer() abort
   return &buftype ==# '' && expand('%:p') !=# '' && filereadable(expand('%:p'))
 endfunction
@@ -590,6 +655,7 @@ wk.add({
   { "<leader>fs", desc = "Find symbols (aerial)" },
   { "<leader>e",  desc = "NERDTree: focus, or back to the file" },
   { "<leader>t",  desc = "NERDTree: toggle" },
+  { "<leader>T",  desc = "NERDTree: hide the test files (toggle)" },
 })
 EOF
 
