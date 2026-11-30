@@ -1,0 +1,7 @@
+node (nvm default): v22.22.0
+nvm installed: v18.16.0 v18.18.0 v20.19.4 v22.22.0 v24.21.0 
+pyenv global: 3.11.10 
+pyenv installed: 3.10.15 3.11.10 
+rustup default: stable-x86_64-apple-darwin (default)
+bun: 1.3.10
+uv: uv 0.12.9 (Homebrew 2026-09-01 aarch64-apple-darwin)

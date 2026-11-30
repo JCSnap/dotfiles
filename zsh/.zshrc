@@ -71,7 +71,7 @@ alias lvim='NVIM_APPNAME=lazyvim nvim'
 
 eval $(thefuck --alias)
 
-[ -f "/Users/jcjustin/.ghcup/env" ] && . "/Users/jcjustin/.ghcup/env" # ghcup-envexport PATH="$HOME/bin:$PATH"
+[ -f "/Users/jcjustin/.ghcup/env" ] && . "/Users/jcjustin/.ghcup/env" # ghcup-env
 
 # Created by `pipx` on 2026-01-07 11:34:01
 export PATH="$PATH:/Users/jcjustin/.local/bin"
@@ -96,12 +96,117 @@ zle -N aic
 
 eval $(opam env)
 
+# cc1/cc2 start Claude Code on one account; /account inside moves the
+# conversation to the other (see ~/.local/bin/claude-acct). cc3 runs through the
+# local CLIProxyAPI pool of five accounts; reach it with /account cc3.
 cc1() {
-  claude "$@"
+  claude-acct cc1 "$@"
 }
 
 cc2() {
-  CLAUDE_CONFIG_DIR="$HOME/.claude-2" claude "$@"
+  claude-acct cc2 "$@"
+}
+
+cc3() {
+  claude-acct cc3 "$@"
+}
+
+# Codex (codex) dual accounts. CODEX_HOME is codex's equivalent of
+# CLAUDE_CONFIG_DIR: it redirects config.toml, auth.json, sessions and history.
+# Auth is a plain file (~/.codex*/auth.json), not the keychain, so no HOME shim
+# is needed. Both accounts share the one binary under ~/.codex/packages.
+c1() {
+  ulimit -Sn 8192 2>/dev/null || return
+  codex "$@"
+}
+
+c2() {
+  ulimit -Sn 8192 2>/dev/null || return
+  CODEX_HOME="$HOME/.codex-2" codex "$@"
+}
+
+# Antigravity (agy) dual accounts. agy has no CONFIG_DIR env var, so agy2 runs
+# in a second HOME (~/.agy-home-2) where everything is symlinked to the real
+# home except ~/.gemini (account state) and Library/Keychains (agy stores its
+# OAuth token in the login keychain, resolved via $HOME).
+agy1() {
+  agy "$@"
+}
+
+agy2() {
+  HOME="$HOME/.agy-home-2" agy "$@"
+}
+
+# `pr` = `gh pr`, with two subcommands given better defaults.
+#
+#   pr view          the PR for this branch, rendered in cmux
+#   pr view 579      PR 579
+#   pr view -t 579   render in the terminal with glow instead
+#   pr merge 579     real merge commit, branch deleted after (never --squash)
+#   pr list 5        the 5 newest PRs, with the author, not the branch.
+#                    A bare number means --limit.
+#   pr <anything>    handed straight to `gh pr`: create, checks, status...
+#
+# This shadows /usr/bin/pr, the old print formatter. `command pr` still gets it.
+pr() {
+  case $1 in
+    view)  shift; _pr_view "$@" ;;
+    merge) shift; gh pr merge --merge --delete-branch "$@" ;;
+    list)  shift; _pr_list "$@" ;;
+    *)     gh pr "$@" ;;
+  esac
+}
+
+# `pr list 5` is nicer to type than `gh pr list --limit 5`. A first argument
+# that is all digits becomes --limit. Everything else goes through untouched.
+_pr_list() {
+  if [[ $1 == <-> ]]; then
+    local n=$1; shift
+    set -- --limit $n "$@"
+  fi
+
+  # Who wrote it matters more than the branch name, and gh has no flag to swap
+  # that column. A template can. Step aside if the caller brought their own.
+  if [[ " $* " == *" --json "* || " $* " == *" --template "* || " $* " == *" -t "* ]]; then
+    gh pr list "$@"
+    return
+  fi
+
+  gh pr list "$@" --json number,title,author,createdAt --template \
+'{{tablerow "ID" "TITLE" "AUTHOR" "CREATED"}}{{range .}}{{tablerow (printf "#%v" .number | autocolor "green") .title (.author.login | autocolor "cyan") (timeago .createdAt)}}{{end}}'
+}
+
+# gh hands back raw markdown. cmux needs a real file, so write one to $TMPDIR
+# named after the repo and the number. Two PRs never share a file.
+_pr_view() {
+  local term=0
+  [[ $1 == -t || $1 == --term ]] && { term=1; shift; }
+
+  # --web has no body to render. Let gh do its own thing.
+  [[ " $* " == *" --web "* ]] && { gh pr view "$@"; return; }
+
+  local json
+  json="$(gh pr view "$@" --json number,title,url,body)" || return 1
+
+  local num title url body
+  num="$(print -r -- "$json" | jq -r '.number')"
+  title="$(print -r -- "$json" | jq -r '.title')"
+  url="$(print -r -- "$json" | jq -r '.url')"
+  body="$(print -r -- "$json" | jq -r '.body')"
+
+  # Add a heading and the link, so the page stands on its own.
+  local doc="# #${num} ${title}"$'\n\n'"${url}"$'\n\n---\n\n'"${body}"
+
+  if (( term )); then
+    print -r -- "$doc" | glow -
+    return
+  fi
+
+  local slug file
+  slug="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || echo pr)"
+  file="${${TMPDIR:-/tmp}%/}/pr-${slug//\//-}-${num}.md"
+  print -r -- "$doc" > "$file"
+  cmux open "$file"
 }
 
 # Fetch Claude Code usage limits via OAuth API (no need to launch the CLI).
@@ -139,17 +244,25 @@ cc1-usage() { _claude_usage "Claude Code-credentials"          "cc1 (pro)"; }
 cc2-usage() { _claude_usage "Claude Code-credentials-950212fc" "cc2 (max)"; }
 
 export CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.11/bin/python3
-export PATH="$HOME/go/bin:$PATH"
+export PATH="$GOPATH/bin:$PATH"
 
 # opencode
 export PATH=/Users/jcjustin/.opencode/bin:$PATH
 
 # ── Minimal prompt: cwd + git branch + ❯ ──────────────────────────────────
 autoload -Uz vcs_info
-precmd() { vcs_info }
 zstyle ':vcs_info:git:*' formats ' %F{yellow}(%b)%f'
 setopt PROMPT_SUBST
-PROMPT='%F{cyan}%~%f${vcs_info_msg_0_} ❯ '
+
+# A shell that arrived over SSH gets a red host badge, so a remote box never
+# looks like the local one. $SSH_CONNECTION is set by sshd, only on the remote side.
+if [[ -n $SSH_CONNECTION ]]; then
+  PROMPT='%K{red}%F{white} %m %f%k %F{cyan}%~%f${vcs_info_msg_0_} ❯ '
+  precmd() { vcs_info; print -Pn "\e]0;%m: %~\a" }   # also name the terminal tab
+else
+  PROMPT='%F{cyan}%~%f${vcs_info_msg_0_} ❯ '
+  precmd() { vcs_info }
+fi
 
 # ── fzf (Ctrl-T file picker, Ctrl-R history, Alt-C cd) ────────────────────
 source <(fzf --zsh)
@@ -184,3 +297,46 @@ function zvm_after_init() {
   bindkey -M vicmd ' ' _navi_widget   # Space  → navi (normal mode only)
 }
 
+
+# bun completions
+[ -s "/Users/jcjustin/.bun/_bun" ] && source "/Users/jcjustin/.bun/_bun"
+
+
+# Added by Antigravity CLI installer
+export PATH="/Users/jcjustin/.local/bin:$PATH"
+
+# Secrets live outside git. See AGENTS.md.
+[ -f ~/.secrets.zsh ] && source ~/.secrets.zsh
+
+# >>> grok installer >>>
+export PATH="$HOME/.grok/bin:$PATH"
+fpath=(~/.grok/completions/zsh $fpath)
+autoload -Uz compinit && compinit -C
+# <<< grok installer <<<
+
+export PI_SKIP_VERSION_CHECK=1
+
+[ -f "/Users/jcjustin/.local/share/vastai/env.sh" ] && . "/Users/jcjustin/.local/share/vastai/env.sh"  # vastai shell setup
+
+# omp shell completions
+eval "$(omp completions zsh)"
+
+# claudex: Claude Code on GPT-6 Astra via local CLIProxyAPI (brew services start cliproxyapi).
+# Plain `claude` is unaffected and stays on Anthropic.
+claudex() {
+  ANTHROPIC_BASE_URL=http://127.0.0.1:8317 \
+  ANTHROPIC_AUTH_TOKEN="$(cat ~/.cli-proxy-api/client-key)" \
+  ANTHROPIC_DEFAULT_FABLE_MODEL=gpt-6-astra \
+  ANTHROPIC_DEFAULT_OPUS_MODEL=gpt-6-sol \
+  ANTHROPIC_DEFAULT_SONNET_MODEL=gpt-6-luna \
+  ANTHROPIC_DEFAULT_HAIKU_MODEL=gpt-5.6-luna \
+  CLAUDE_CODE_SUBAGENT_MODEL="gpt-6-sol(high)" \
+  CLAUDE_CODE_EFFORT_LEVEL="${CLAUDEX_EFFORT:-xhigh}" \
+  CLAUDE_CODE_ALWAYS_ENABLE_EFFORT=1 \
+  CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY=3 \
+  ENABLE_TOOL_SEARCH=false \
+  claude --model gpt-6-astra "$@"
+}
+
+# KittyBrowser inline PNG transfer for Rex
+export KB_TRANSFER=png

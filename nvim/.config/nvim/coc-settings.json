@@ -5,7 +5,19 @@
   "suggest.noselect": true,
   "python.linting.enabled": false,
   "python.linting.pylsEnabled": false,
+  "eslint.autoFixOnSave": false,
+  "eslint.run": "onType",
+  "coc.preferences.formatOnSave": false,
+  "coc.preferences.willSaveHandlerTimeout": 500,
+  "coc.preferences.formatOnSaveTimeout": 1000,
+  "tailwindCSS.enable": false,
+  "java.enabled": false,
   "languageserver": {
+    "zig": {
+      "command": "zls",
+      "filetypes": ["zig", "zon"],
+      "rootPatterns": ["build.zig", "build.zig.zon", ".git"]
+    },
     "haskell": {
       "command": "haskell-language-server-wrapper",
       "args": ["--lsp"],

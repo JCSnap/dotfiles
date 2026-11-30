@@ -4,12 +4,26 @@ let g:loaded_ruby_provider = 0
 
 :set number
 :set relativenumber
+:set nowrap
 :set autoindent
 :set tabstop=4
 :set shiftwidth=4
 :set smarttab
 :set softtabstop=4
 :set mouse=a
+
+" Auto-reload files when changed on disk (e.g. another shell or another nvim
+" session writes the same file). `autoread` only takes effect when an event
+" triggers `:checktime`, so we wire it to focus, buffer-enter, and idle-cursor.
+:set autoread
+augroup auto_reload_on_external_change
+  autocmd!
+  autocmd FocusGained,BufEnter,CursorHold,CursorHoldI * silent! checktime
+  " Notify (briefly) when the buffer was reloaded from disk
+  autocmd FileChangedShellPost * echohl WarningMsg
+        \ | echo "File reloaded — disk version is newer"
+        \ | echohl None
+augroup END
 
 " Treesitter-based folding: collapse functions/classes/blocks to signatures.
 " Files open with all folds expanded; use zM/zR/zo/zc to navigate.
@@ -28,6 +42,7 @@ Plug 'https://github.com/neoclide/coc.nvim', {'branch': 'release'}  " Auto Compl
 Plug 'https://github.com/ap/vim-css-color' " CSS Color Preview
 Plug 'https://github.com/rafi/awesome-vim-colorschemes' " Retro Scheme
 Plug 'https://github.com/ryanoasis/vim-devicons' " Developer Icons
+Plug 'https://github.com/nvim-tree/nvim-web-devicons' " Icons for lua plugins (diffview, telescope)
 Plug 'https://github.com/github/copilot.vim' " Github Copilot
 Plug 'https://github.com/folke/which-key.nvim' " Which Key
 Plug 'https://github.com/iamcco/markdown-preview.nvim', { 'do': 'cd app && npx --yes yarn install' } " Markdown Preview
@@ -51,6 +66,9 @@ Plug 'https://github.com/sindrets/diffview.nvim' " Side-by-side diff viewer
 Plug 'https://github.com/3rd/image.nvim' " Real pixels via Kitty graphics protocol
 Plug 'https://github.com/stevearc/aerial.nvim' " Symbol outline / progressive code structure
 Plug 'https://github.com/catppuccin/nvim', { 'as': 'catppuccin' } " Catppuccin theme
+Plug 'ziglang/zig.vim' " Zig syntax, indentation, and formatting
+Plug 'https://github.com/karb94/neoscroll.nvim' " Smooth scrolling
+Plug 'https://github.com/sphamba/smear-cursor.nvim' " Animated cursor trail
 
 call plug#end()
 
@@ -59,18 +77,40 @@ require("nvim-treesitter.configs").setup({
   highlight = {
     enable = true,
   },
+  -- A missing parser silently disables treesitter folding AND aerial's
+  -- symbol outline, which is what breaks the `{` / `}` symbol jumps.
+  -- auto_install grabs a parser the first time you open that filetype.
+  auto_install = true,
+  ensure_installed = {
+    "tsx", "typescript", "javascript", "python", "lua", "vim", "vimdoc",
+    "json", "yaml", "toml", "html", "css", "scss", "markdown",
+    "markdown_inline", "bash", "regex", "comment", "sql", "prisma",
+    "dockerfile", "go", "rust",
+  },
 })
 
+-- render-markdown.nvim setup (in-buffer rendered Markdown)
 require("render-markdown").setup({
-  latex = { enabled = false },
+  heading = {
+    enabled = true,
+    sign = true,
+    position = "overlay",
+    icons = { "󰲡 ", "󰲣 ", "󰲥 ", "󰲧 ", "󰲩 ", "󰲫 " },
+  },
   code = {
+    enabled = true,
+    sign = false,
     style = "full",
-    border = "hide",
-    width = "full",
-    language = true,
-    language_icon = true,
-    language_name = true,
-    inline = true,
+  },
+  bullet = {
+    enabled = true,
+  },
+  checkbox = {
+    enabled = true,
+  },
+  pipe_table = {
+    enabled = true,
+    style = "full",
   },
 })
 EOF
@@ -79,6 +119,21 @@ EOF
 let g:NERDTreeDirArrowExpandable="+"
 let g:NERDTreeDirArrowCollapsible="~"
 let g:NERDTreeShowHidden=1
+
+" Deep trees. An app-router path is ~14 folders deep, and every level costs
+" two columns of indent, so a 31-column pane leaves about ten characters for
+" the name. Two settings and three keys fix that:
+"
+"   C   make the folder under the cursor the top of the tree. All the indent
+"       above it goes away. This is the real answer to a deep path.
+"   u   go back up one root.   U  same, but keep the folder you were in open.
+"   CD  put the root back at the working directory.
+"   A   zoom the tree to the full window. Press again to shrink it back.
+"
+" Single-child folders already cascade onto one line (mark/[submissionId]/),
+" which is why the chain is shorter than the path.
+let g:NERDTreeWinSize=40
+let g:NERDTreeMinimalUI=1
 
 " Auto start NERD tree when opening a directory
 autocmd VimEnter * if argc() == 1 && isdirectory(argv()[0]) && !exists("s:std_in") | exe 'NERDTree' argv()[0] | wincmd p | ene | wincmd p | endif
@@ -90,9 +145,94 @@ let mapleader=" "
 
 let g:NERDTreeChDirMode = 0
 
-nnoremap <silent> <leader>e :NERDTreeFocus<CR>
+" <leader>e flips the focus. In a file it jumps to the tree. In the tree it
+" jumps back to the file you came from. One key, both directions.
+"
+" `wincmd p` goes to the previous window, which is the one you were in last.
+" That is not always safe. It can be 0 when there is no previous window, and it
+" can point at the tree itself after a split. In those cases use `wincmd l`
+" instead: the tree sits on the left, so the file is always to its right.
+function! s:NERDTreeFlipFocus() abort
+  if &filetype !=# 'nerdtree'
+    NERDTreeFocus
+    return
+  endif
+
+  let l:prev = winnr('#')
+  if l:prev > 0 && l:prev != winnr() && getwinvar(l:prev, '&filetype') !=# 'nerdtree'
+    wincmd p
+  else
+    wincmd l
+  endif
+endfunction
+
+nnoremap <silent> <leader>e :call <SID>NERDTreeFlipFocus()<CR>
 nnoremap <silent> <leader>t :NERDTreeToggle<CR>
-nnoremap <silent> <leader>m :MarkdownPreviewToggle<CR>
+
+" ---------------------------------------------------------------------------
+" NERDTree: hide the test files
+"
+" Tests sit next to the code they test, so a folder of 6 files reads as 12.
+" <leader>T hides them. Press it again to get them back.
+"
+" NERDTree asks every registered path filter about each path and hides the
+" ones that answer 1. The filter answers 0 until <leader>T turns it on, so a
+" normal tree is untouched.
+"
+" The try/catch matters: this runs inside NERDTree's render loop, and an error
+" thrown here would break drawing the tree, not just the filter.
+" ---------------------------------------------------------------------------
+let g:TestFilesHidden = 0
+
+" A file is a test when its own name says so. The separator before "test" or
+" "spec" stops this from hiding a file like latest.ts.
+let g:TestFilePatterns = [
+      \ '[._-]test\.[A-Za-z]\+$',
+      \ '[._-]spec\.[A-Za-z]\+$',
+      \ '^test_.\+\.py$',
+      \ '^conftest\.py$',
+      \ ]
+
+" A whole folder of tests goes too, with everything under it.
+let g:TestDirNames = ['__tests__', '__snapshots__', '__mocks__', 'tests', 'test']
+
+function! TestFilesNERDTreeFilter(params) abort
+  if !g:TestFilesHidden
+    return 0
+  endif
+  try
+    let l:path = a:params.path
+    let l:name = l:path.getLastPathComponent(0)
+    if l:path.isDirectory
+      return index(g:TestDirNames, l:name) >= 0 ? 1 : 0
+    endif
+    for l:pattern in g:TestFilePatterns
+      if l:name =~# l:pattern
+        return 1
+      endif
+    endfor
+    return 0
+  catch
+    return 0
+  endtry
+endfunction
+
+" Register on VimEnter, not here. Vim sources plugin/ scripts AFTER the vimrc,
+" so NERDTreeAddPathFilter() does not exist yet at this point in the file.
+augroup TestFilesNERDTreeFilterSetup
+  autocmd!
+  autocmd VimEnter * if exists('*NERDTreeAddPathFilter') |
+        \ call NERDTreeAddPathFilter('TestFilesNERDTreeFilter') | endif
+augroup END
+
+function! s:TestFilesToggle() abort
+  let g:TestFilesHidden = !g:TestFilesHidden
+  " A no-op when the tree is closed, and it keeps the cursor where it was.
+  silent! NERDTreeRefreshRoot
+  echo g:TestFilesHidden ? 'tree: test files hidden' : 'tree: all files'
+endfunction
+
+nnoremap <silent> <leader>T :call <SID>TestFilesToggle()<CR>
 
 function! s:IsRealFileBuffer() abort
   return &buftype ==# '' && expand('%:p') !=# '' && filereadable(expand('%:p'))
@@ -378,16 +518,8 @@ nnoremap <silent> <leader>fr :call <SID>TelescopeRecentFiles()<CR>
 nnoremap <silent> <leader>fF :call <SID>TelescopeFindFiles()<CR>
 nnoremap <silent> <leader>fg :call <SID>TelescopeLiveGrep()<CR>
 
-" Telescope git pickers
-nnoremap <silent> <leader>gs :lua require('telescope.builtin').git_status()<CR>
-nnoremap <silent> <leader>gc :lua require('telescope.builtin').git_commits()<CR>
-nnoremap <silent> <leader>gb :lua require('telescope.builtin').git_branches()<CR>
-
-" Diffview keybindings
-nnoremap <silent> <leader>gd :DiffviewOpen<CR>
-nnoremap <silent> <leader>gD :DiffviewClose<CR>
-nnoremap <silent> <leader>gh :DiffviewFileHistory<CR>
-nnoremap <silent> <leader>gf :DiffviewFileHistory %<CR>
+" Git lives under <leader>r now. Diffview is still there as :DiffviewOpen and
+" as <leader>rd, and Telescope's git pickers as :Telescope git_status etc.
 
 :set completeopt-=preview " For No Previews
 
@@ -470,13 +602,7 @@ function! ShowDocumentation()
   endif
 endfunction
 
-nnoremap <silent> <leader>s :CocCommand prettier.formatFile<CR>
-
-" Leetcode keybindings
-nnoremap <silent> <leader>lq :Leet<CR>
-nnoremap <silent> <leader>ll :Leet list<CR>
-nnoremap <silent> <leader>lr :Leet run<CR>
-nnoremap <silent> <leader>ls :Leet submit<CR>
+" Prettier is :CocCommand prettier.formatFile. Leetcode is :Leet.
 
 " lua require("noice").setup()
 lua require("which-key").setup()
@@ -520,21 +646,44 @@ wk.add({
   { "]c", desc = "Next git hunk" },
   { "[c", desc = "Previous git hunk" },
 
+
   -- Leader groups
   { "<leader>f", group = "find (telescope)" },
-  { "<leader>g", group = "git" },
-  { "<leader>h", group = "hunk (gitsigns)" },
-  { "<leader>l", group = "leetcode" },
 
   -- Individual leader mappings
-  { "<leader>o",  desc = "Aerial: toggle outline pane" },
+  { "<leader>s",  desc = "Flash: jump to any word on screen" },
   { "<leader>fs", desc = "Find symbols (aerial)" },
-  { "<leader>e",  desc = "NERDTree: focus" },
+  { "<leader>e",  desc = "NERDTree: focus, or back to the file" },
   { "<leader>t",  desc = "NERDTree: toggle" },
-  { "<leader>m",  desc = "Markdown preview toggle" },
-  { "<leader>s",  desc = "Format with prettier" },
-  { "<leader>L",  desc = "Flash: continue search" },
-  { "<leader>T",  desc = "Flash: treesitter nodes" },
+  { "<leader>T",  desc = "NERDTree: hide the test files (toggle)" },
+})
+EOF
+
+" NERDTree: name its own keys inside the tree buffer, so <leader>? lists them
+" with a description instead of a bare letter.
+lua << EOF
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "nerdtree",
+  callback = function(args)
+    local ok, wk = pcall(require, "which-key")
+    if not ok then
+      return
+    end
+    wk.add({
+      buffer = args.buf,
+      { "C", desc = "Root: make this folder the top of the tree" },
+      { "u", desc = "Root: up one folder" },
+      { "U", desc = "Root: up one folder, keep this one open" },
+      { "CD", desc = "Root: back to the working directory" },
+      { "A", desc = "Zoom the tree to full width (press again to shrink)" },
+      { "p", desc = "Go to the parent folder" },
+      { "P", desc = "Go to the root" },
+      { "x", desc = "Close this folder" },
+      { "X", desc = "Close everything under this folder" },
+      { "R", desc = "Refresh the tree" },
+      { "I", desc = "Show or hide dotfiles" },
+    })
+  end,
 })
 EOF
 
@@ -560,12 +709,8 @@ require("gitsigns").setup({
     vim.keymap.set("n", "]c", gs.next_hunk, { buffer = bufnr, desc = "Next hunk" })
     vim.keymap.set("n", "[c", gs.prev_hunk, { buffer = bufnr, desc = "Previous hunk" })
     
-    -- Actions
-    vim.keymap.set("n", "<leader>hs", gs.stage_hunk, { buffer = bufnr, desc = "Stage hunk" })
-    vim.keymap.set("n", "<leader>hr", gs.reset_hunk, { buffer = bufnr, desc = "Reset hunk" })
-    vim.keymap.set("n", "<leader>hp", gs.preview_hunk, { buffer = bufnr, desc = "Preview hunk" })
-    vim.keymap.set("n", "<leader>hb", gs.blame_line, { buffer = bufnr, desc = "Blame line" })
-    vim.keymap.set("n", "<leader>hd", gs.diffthis, { buffer = bufnr, desc = "Diff this" })
+    -- The old <leader>h* actions are gone. :Gitsigns stage_hunk, reset_hunk,
+    -- preview_hunk, blame_line and diffthis still work by name.
   end,
 })
 
@@ -593,13 +738,27 @@ require("flash").setup({
 EOF
 
 " Flash keymaps (using lua functions since <Plug> can be unreliable)
-"   s  /  S        forward / backward jump (type chars, pick a label)
-"   <leader>L      continue: re-label the matches from your last `/` search
-"   <leader>T      treesitter: label every AST node, jump to one
-nnoremap <silent> s :lua require("flash").jump()<CR>
-nnoremap <silent> S :lua require("flash").jump({search = {forward = false}})<CR>
-nnoremap <silent> <Leader>L :lua require("flash").jump({continue = true})<CR>
-nnoremap <silent> <Leader>T :lua require("flash").treesitter()<CR>
+"   <leader>s      type chars, pick a label, jump there
+"
+" Bare s and S are left alone: they are vim's substitute-character and
+" substitute-line. Flash used to take both.
+"
+" One key is enough. Flash searches forward but wraps (search.wrap defaults to
+" true) and reads every open window (search.multi_window), so a match above the
+" cursor gets a label too. No continue = true here: that reuses the last
+" search, which left the previous word sitting in the prompt.
+"
+" This has to be a lua callback, not `:lua require("flash").jump()<CR>`.
+" Flash decides "this is a repeat" by watching every key for a `.` (that is how
+" the `.` command repeats a jump). A string right-hand side is fed back as
+" keys, and `require("flash")` contains a dot, so the mapping told flash it was
+" repeating itself and flash handed back the previous search. Flash clears the
+" flag on the next tick, but the jump runs first, inside the same keypress.
+lua << EOF
+vim.keymap.set("n", "<leader>s", function()
+  require("flash").jump()
+end, { silent = true, desc = "Flash: jump to any word on screen" })
+EOF
 
 
 " Leetcode.nvim configuration
@@ -634,7 +793,269 @@ require("aerial").setup({
 
 -- Telescope integration: <leader>O fuzzy-finds symbols across the file.
 pcall(function() require("telescope").load_extension("aerial") end)
+
+-- Aerial ships one tree-sitter query per language, and a query names node types.
+-- When the parser you have installed does not know a node the query names, the
+-- WHOLE query is rejected and nvim throws a stack trace the moment you open such
+-- a file. Two installed parsers drift today: the sql query wants create_policy,
+-- the swift query wants init_declaration. Neither node exists in these parsers.
+--
+-- Losing a whole outline over one bad line is too blunt, and copying the query
+-- into this repo goes stale the next time aerial updates. So parse the query,
+-- and when one pattern is rejected, blank out that pattern and parse again. The
+-- error text carries the line number, so nothing is hard-coded per language.
+-- Blanking rather than deleting keeps every later line number true to the file.
+do
+  local helpers_ok, helpers = pcall(require, "aerial.backends.treesitter.helpers")
+  if helpers_ok then
+    local repaired_cache = {}
+    local MAX_DROPS = 20
+
+    --- The line range of the pattern that holds `lnum`. Patterns in these files
+    --- start at column 0 and are separated by blank lines.
+    --- @return integer first, integer last
+    local function pattern_range(lines, lnum)
+      local first, last = lnum, lnum
+      while first > 1 and lines[first - 1]:match("%S") do
+        first = first - 1
+      end
+      while last < #lines and lines[last + 1]:match("%S") do
+        last = last + 1
+      end
+      return first, last
+    end
+
+    --- The aerial query for `lang` with every rejected pattern removed.
+    --- nil when nothing parses.
+    local function repair(lang)
+      local files = vim.treesitter.query.get_files(lang, "aerial")
+      if #files == 0 then
+        return nil
+      end
+
+      local lines = {}
+      for _, f in ipairs(files) do
+        vim.list_extend(lines, vim.fn.readfile(f))
+      end
+
+      local seen, dropped = {}, 0
+      for _ = 1, MAX_DROPS do
+        local ok, res = pcall(vim.treesitter.query.parse, lang, table.concat(lines, "\n"))
+        if ok then
+          if dropped > 0 then
+            vim.notify(
+              ("aerial: the %s query is ahead of your parser; dropped %d pattern(s)")
+                :format(lang, dropped),
+              vim.log.levels.WARN
+            )
+          end
+          return res
+        end
+
+        -- Every tree-sitter query error reads "... at <line>:<col>. ...".
+        local lnum = tonumber(tostring(res):match("at (%d+):%d+"))
+        if not lnum or not lines[lnum] or seen[lnum] then
+          return nil -- not a pattern we can name, or we already tried it
+        end
+        seen[lnum] = true
+
+        local first, last = pattern_range(lines, lnum)
+        for i = first, last do
+          lines[i] = ""
+        end
+        dropped = dropped + 1
+      end
+      return nil
+    end
+
+    local get_query = helpers.get_query
+    helpers.get_query = function(lang)
+      local ok, q = pcall(get_query, lang)
+      if ok then
+        return q
+      end
+      if repaired_cache[lang] == nil then
+        repaired_cache[lang] = repair(lang) or false
+      end
+      return repaired_cache[lang] or nil
+    end
+  end
+end
 EOF
 
-nnoremap <silent> <leader>o :AerialToggle!<CR>
+" The outline pane is :AerialToggle. The symbol jumps { and } need no key.
 nnoremap <silent> <leader>fs :Telescope aerial<CR>
+
+
+" Neoscroll: animate <C-u>/<C-d>/<C-b>/<C-f>/<C-e>/<C-y> and zt/zz/zb.
+" Nothing to learn — the same keys just glide instead of jumping.
+lua << EOF
+local ok_neoscroll, neoscroll = pcall(require, "neoscroll")
+if ok_neoscroll then
+neoscroll.setup({
+  mappings = {
+    "<C-u>", "<C-d>", "<C-b>", "<C-f>",
+    "<C-y>", "<C-e>", "zt", "zz", "zb",
+  },
+  hide_cursor = true,          -- hide the real cursor mid-scroll
+  stop_eof = true,             -- stop at the last line, no overscroll
+  respect_scrolloff = false,
+  cursor_scrolls_alone = true, -- keep moving the cursor when the window cannot scroll
+  duration_multiplier = 0.6,   -- lower = snappier
+  easing = "quadratic",
+  performance_mode = false,
+})
+end
+EOF
+
+" Smear-cursor: draw a trail behind the cursor when it jumps.
+" `transparent_bg_fallback_color` is needed because catppuccin runs with
+" transparent_background, so the plugin cannot read a real background colour.
+lua << EOF
+local ok_smear, smear = pcall(require, "smear_cursor")
+if ok_smear then
+smear.setup({
+  smear_between_buffers = true,
+  smear_between_neighbor_lines = true,
+  scroll_buffer_space = true,
+  legacy_computing_symbols_support = false, -- set true only if your font has them
+  smear_insert_mode = true,
+  transparent_bg_fallback_color = "#1e1e2e", -- catppuccin mocha base
+  stiffness = 0.8,
+  trailing_stiffness = 0.5,
+  trailing_exponent = 0,
+  distance_stop_animating = 0.5,
+})
+end
+EOF
+
+" ---------------------------------------------------------------------------
+" PR review inside the whole project (lua/review.lua)
+"
+" GitHub shows a diff. This shows the repository with the diff painted on it.
+" It works by pointing gitsigns' diff base at the pull request's merge base,
+" so every buffer you open shows that PR's changes in the gutter.
+"
+"   <leader>rp   pick an open PR, check it out, start reviewing
+"   <leader>rr   review this branch against a ref (default origin/staging)
+"   <leader>rf   changed files in this review (Telescope, delta preview)
+"   <leader>rh   every hunk of every file -> quickfix
+"   <leader>rd   side-by-side Diffview of the whole range
+"   <leader>rt   NERDTree shows only the changed files. Press it again
+"                for the normal tree. Nothing else about the window moves.
+"   <leader>rs   what am I reviewing?
+"   <leader>rq   stop reviewing. gitsigns goes back to the index, and
+"                <leader>rp puts you back on the branch you started from.
+"                :ReviewEnd! stops but stays on the PR branch.
+"
+"   <leader>d    toggle the full diff paint on the file you are reading:
+"                deleted lines, the old text of a changed line, and the words
+"                inside it that differ. This is the part GitHub shows that a
+"                gutter sign cannot.
+"
+"   <C-j> <C-k>  next / previous changed FILE. One press per file.
+"
+"   <C-n> <C-p>  next / previous change ANYWHERE in the PR.
+"                One key, not two: when this file has no further change it
+"                walks on to the next changed file by itself, and wraps.
+"
+" Still there if you want them, but you no longer need to remember them:
+"   ]c  [c       next / previous hunk, this file only
+"   ]q  [q       next / previous quickfix entry
+" ---------------------------------------------------------------------------
+command! -nargs=1 ReviewPR lua require("review").start_pr(<q-args>)
+command! -nargs=? Review lua require("review").start(<q-args> == "" and "origin/staging" or <q-args>)
+command! -bang ReviewEnd lua require("review").stop({ keep = "<bang>" == "!" })
+command! ReviewStatus lua require("review").status()
+command! ReviewFiles lua require("review").files()
+command! ReviewHunks lua require("review").hunks()
+
+nnoremap <silent> <leader>rp :lua require("review").pick_pr()<CR>
+nnoremap <silent> <leader>rf :lua require("review").files()<CR>
+nnoremap <silent> <leader>rh :lua require("review").hunks()<CR>
+nnoremap <silent> <leader>rd :lua require("review").diffview()<CR>
+
+" NERDTree, narrowed to the pull request.
+"
+" NERDTree asks every registered filter about each path and hides the ones that
+" answer yes. review.lua owns the list of changed files; this is the bridge to
+" it. The filter is inert until <leader>rt turns it on, so a normal NERDTree is
+" untouched when no review is running.
+"
+" The try/catch matters: this runs inside NERDTree's render loop, and an error
+" thrown here would break drawing the tree, not just the filter.
+function! ReviewNERDTreeFilter(params) abort
+  try
+    return luaeval('require("review").tree_hides(_A)', a:params.path.str()) ? 1 : 0
+  catch
+    return 0
+  endtry
+endfunction
+
+" Register on VimEnter, not here. Vim sources plugin/ scripts AFTER the vimrc,
+" so NERDTreeAddPathFilter() does not exist yet at this point in the file.
+augroup ReviewNERDTreeFilterSetup
+  autocmd!
+  autocmd VimEnter * if exists('*NERDTreeAddPathFilter') |
+        \ call NERDTreeAddPathFilter('ReviewNERDTreeFilter') | endif
+augroup END
+
+nnoremap <silent> <leader>rt :lua require("review").tree_toggle()<CR>
+nnoremap <silent> <leader>rs :lua require("review").status()<CR>
+nnoremap <silent> <leader>rq :lua require("review").stop()<CR>
+nnoremap <leader>rr :Review origin/staging
+
+" One key for "next change", wherever it is. Falls through to the built-in
+" line motion when no review is running, so nothing is lost.
+nnoremap <silent> <C-n> <Cmd>lua if not require("review").next_change() then vim.cmd("normal! j") end<CR>
+nnoremap <silent> <C-p> <Cmd>lua if not require("review").prev_change() then vim.cmd("normal! k") end<CR>
+nnoremap <silent> <leader>rn <Cmd>lua require("review").next_change()<CR>
+nnoremap <silent> <leader>rN <Cmd>lua require("review").prev_change()<CR>
+
+" One file per press, not one hunk per press. On a wide pull request <C-n>
+" makes you walk every hunk of a file before it moves on; these skip straight
+" to the next changed file. Same fallback rule as <C-n>: with no review
+" running they behave like plain j and k.
+nnoremap <silent> <C-j> <Cmd>lua if not require("review").next_file() then vim.cmd("normal! j") end<CR>
+nnoremap <silent> <C-k> <Cmd>lua if not require("review").prev_file() then vim.cmd("normal! k") end<CR>
+
+" Show every key that works in THIS buffer, right now. This is the answer to
+" "what was that shortcut again?" — it reads the live keymap, so it can
+" never go stale the way a hand-written cheatsheet does.
+nnoremap <silent> <leader>? :lua require("which-key").show({ global = false })<CR>
+
+" Render the whole diff on top of the file: the removed lines, the old text of
+" a changed line, and the words inside it that differ. Press it again to get a
+" clean file back. Works during a review and on plain uncommitted work.
+nnoremap <silent> <leader>d <Cmd>lua require("review").toggle_diff()<CR>
+
+" Walk the quickfix list. Wraps at both ends so a long review never dead-ends.
+nnoremap <silent> ]q :try <Bar> cnext <Bar> catch <Bar> cfirst <Bar> endtry<CR>
+nnoremap <silent> [q :try <Bar> cprev <Bar> catch <Bar> clast <Bar> endtry<CR>
+
+lua << EOF
+local ok_wk, wk = pcall(require, "which-key")
+if ok_wk then
+  wk.add({
+    { "<leader>r",  group = "review (PR)" },
+    { "<leader>rp", desc = "Pick an open PR and review it" },
+    { "<leader>rr", desc = "Review this branch against a ref" },
+    { "<leader>rf", desc = "Changed files in this review" },
+    { "<leader>rh", desc = "All hunks in this review -> quickfix" },
+    { "<leader>rd", desc = "Diffview of the whole review range" },
+    { "<leader>rt", desc = "NERDTree: only the changed files (toggle)" },
+    { "<leader>rs", desc = "Review status" },
+    { "<leader>rq", desc = "Stop reviewing, and switch back to your branch" },
+    { "<leader>rn", desc = "Next change anywhere in the PR" },
+    { "<leader>rN", desc = "Previous change anywhere in the PR" },
+    { "<leader>d",  desc = "Toggle full diff paint (deleted + old lines)" },
+    { "<leader>?",  desc = "Show every key that works in this buffer" },
+    { "<C-n>", desc = "Next change in the PR (crosses files)" },
+    { "<C-p>", desc = "Previous change in the PR (crosses files)" },
+    { "<C-j>", desc = "Next changed FILE in the PR" },
+    { "<C-k>", desc = "Previous changed FILE in the PR" },
+    { "]q", desc = "Next quickfix entry" },
+    { "[q", desc = "Previous quickfix entry" },
+  })
+end
+EOF

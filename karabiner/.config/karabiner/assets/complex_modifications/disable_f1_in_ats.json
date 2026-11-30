@@ -1,0 +1,24 @@
+{
+  "description": "Map F1 to actual function key for ATS",
+  "manipulators": [
+    {
+      "type": "basic",
+      "from": {
+        "key_code": "f1"
+      },
+      "to": [
+        {
+          "key_code": "f1",
+          "modifiers": ["fn"]
+        }
+      ],
+      "conditions": [
+        {
+          "type": "frontmost_application_if",
+          "bundle_identifiers": ["^com\\.scssoft\\.ats$"]
+        }
+      ]
+    }
+  ]
+}
+

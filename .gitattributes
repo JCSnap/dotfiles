@@ -1,0 +1,2 @@
+# Strip tokens from app configs that cannot read env vars. See AGENTS.md.
+zed/.config/zed/settings.json filter=redact-secrets
