@@ -1,0 +1,7 @@
+cheatree
+claude-history
+dedoc
+kittybrowser
+pyoxidizer
+recon
+rustlings
