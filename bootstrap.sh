@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
-# Bootstrap a fresh Mac with this dotfiles setup.
+# Set up a fresh Mac from this repo.
 #
-#   git clone <this-repo> ~/Projects/dotfiles
-#   cd ~/Projects/dotfiles
-#   ./bootstrap.sh
+#   git clone https://github.com/JCSnap/dotfiles ~/projects/dotfiles
+#   ~/projects/dotfiles/bootstrap.sh            # packages + configs
+#   ~/projects/dotfiles/bootstrap.sh --macos    # also apply macos.sh
 #
-# Idempotent — safe to re-run.
+# Safe to re-run. See AGENTS.md for the steps a script cannot do.
 
 set -euo pipefail
 
 DOTFILES="$(cd "$(dirname "$0")" && pwd)"
 cd "$DOTFILES"
 
-# ─── Re-exec under arm64 if running under Rosetta on Apple Silicon ────────
+# Re-run under arm64 if Rosetta started this shell on Apple Silicon.
 if [[ "$(uname -m)" == "arm64" ]] && [[ "$(arch)" != "arm64" ]]; then
-  echo "→ relaunching under arm64..."
   exec arch -arm64 "$0" "$@"
 fi
 
@@ -25,105 +24,75 @@ note() { printf "  \033[2m%s\033[0m\n" "$*"; }
 step "Homebrew"
 if ! command -v brew >/dev/null 2>&1; then
   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-  # Add brew to PATH for this shell so subsequent commands work
-  eval "$(/opt/homebrew/bin/brew shellenv)"
-else
-  note "already installed"
 fi
+eval "$(/opt/homebrew/bin/brew shellenv)"
 
-# ─── CLI formulae ─────────────────────────────────────────────────────────
-step "Brew formulae"
-BREW_FORMULAE=(
-  # Shell tooling that this dotfiles setup hard-depends on
-  fzf zoxide atuin navi
-  # Modern coreutils replacements (aliased in .zshrc)
-  bat eza fd ripgrep
-  # Git diff prettifier (referenced from .gitconfig)
-  delta
-  # Dotfiles management
-  stow
-  # thefuck — referenced in .zshrc
-  thefuck
-  # Required by .zshrc helper functions (cc1-usage / cc2-usage)
-  jq
-)
-brew install "${BREW_FORMULAE[@]}" 2>&1 | grep -vE '^(Warning: .* is already installed|==> Auto-updat)' || true
+step "brew bundle (Brewfile)"
+# A formula that no longer exists upstream fails alone; the rest still install.
+brew bundle install --file="$DOTFILES/Brewfile" || note "some entries failed, see output above"
 
-# ─── Casks ────────────────────────────────────────────────────────────────
-step "Brew casks"
-BREW_CASKS=(
-  kitty
-)
-brew install --cask "${BREW_CASKS[@]}" 2>&1 | grep -vE '^Warning: .* is already installed' || true
-
-# ─── fzf shell integration ────────────────────────────────────────────────
-step "fzf shell integration"
-note "auto-loaded via 'source <(fzf --zsh)' in .zshrc — no setup needed"
-
-# ─── zsh plugins (cloned, not from brew) ──────────────────────────────────
+# ─── zsh plugins (git clones, not brew) ───────────────────────────────────
 step "zsh plugins"
 mkdir -p ~/.zsh
-ZSH_PLUGINS=(
-  "zsh-users/zsh-syntax-highlighting"
-  "zsh-users/zsh-autosuggestions"
-  "jeffreytse/zsh-vi-mode"
-  "Aloxaf/fzf-tab"
-)
-for repo in "${ZSH_PLUGINS[@]}"; do
+for repo in zsh-users/zsh-syntax-highlighting zsh-users/zsh-autosuggestions \
+            jeffreytse/zsh-vi-mode Aloxaf/fzf-tab; do
   name="${repo##*/}"
-  if [ -d "$HOME/.zsh/$name" ]; then
-    note "$name already cloned"
-  else
-    git clone --depth=1 "https://github.com/$repo" "$HOME/.zsh/$name"
-  fi
+  [ -d "$HOME/.zsh/$name" ] && note "$name present" \
+    || git clone --depth=1 "https://github.com/$repo" "$HOME/.zsh/$name"
 done
 
 # ─── vim-plug ─────────────────────────────────────────────────────────────
-step "vim-plug (Neovim)"
+step "vim-plug"
 PLUG_PATH="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/autoload/plug.vim"
-if [ -f "$PLUG_PATH" ]; then
-  note "already installed"
+[ -f "$PLUG_PATH" ] && note "present" || curl -fsSL --create-dirs -o "$PLUG_PATH" \
+  https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim
+
+# ─── git filter that keeps tokens out of commits ──────────────────────────
+# .gitattributes names the files. The filter config is local, so set it here.
+step "git redact filter"
+git -C "$DOTFILES" config filter.redact-secrets.clean scripts/redact-secrets
+git -C "$DOTFILES" config filter.redact-secrets.required true
+note "set"
+
+# ─── Secrets stub ─────────────────────────────────────────────────────────
+step "~/.secrets.zsh"
+if [ ! -f ~/.secrets.zsh ]; then
+  umask 077
+  cat > ~/.secrets.zsh <<'EOF'
+# API keys. Never commit this file. .zshrc sources it.
+# export AGNES_API_KEY=""
+# export DEEPSEEK_API_KEY=""
+EOF
+  note "created empty stub; fill in the keys"
 else
-  curl -fsSL --create-dirs -o "$PLUG_PATH" \
-    https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim
+  note "present"
 fi
 
-# ─── Symlink dotfiles into place via stow ─────────────────────────────────
-step "Stowing dotfiles"
-PACKAGES=(zsh git tmux nvim kitty bat delta navi)
-for pkg in "${PACKAGES[@]}"; do
-  if [ -d "$DOTFILES/$pkg" ]; then
-    stow -t "$HOME" "$pkg"
+# ─── Symlink configs with stow ────────────────────────────────────────────
+# Every top-level folder is a stow package, except the ones listed here.
+step "stow"
+for dir in */; do
+  pkg="${dir%/}"
+  case "$pkg" in packages|scripts) continue ;; esac
+  if stow -t "$HOME" "$pkg" 2>/tmp/stow-$pkg.err; then
     note "stowed $pkg"
+  else
+    note "CONFLICT in $pkg: $(head -2 /tmp/stow-$pkg.err | tail -1)"
+    note "  move the existing file away, then re-run"
   fi
 done
 
 # ─── Neovim plugins ───────────────────────────────────────────────────────
-step "Installing Neovim plugins"
-nvim --headless +PlugInstall +qa 2>&1 | tail -5 || true
+step "Neovim plugins"
+nvim --headless +PlugInstall +qa 2>&1 | tail -3 || true
 
-# ─── Done ─────────────────────────────────────────────────────────────────
+# ─── macOS settings (opt-in) ──────────────────────────────────────────────
+if [[ "${1:-}" == "--macos" ]]; then
+  step "macOS settings"
+  "$DOTFILES/macos.sh"
+fi
+
 cat <<'EOF'
 
-✓ Bootstrap complete.
-
-Manual steps that aren't automated:
-  • Open a new shell so the new .zshrc is sourced:   exec zsh
-  • Open kitty (cask installs it; first-run sets up theme/font automatically)
-  • Inside nvim, run :CocInstall coc-tsserver coc-prettier coc-json (etc.)
-    for the language servers you actually use
-  • atuin: optionally `atuin register -u <name> -e <email>` to sync history
-    across machines
-  • Karabiner-Elements: install separately if you want Caps→Esc/Ctrl
-    (not in this dotfiles repo — has machine-specific state)
-
-Language runtimes (Python / Node / Ruby / etc.) are NOT bootstrapped here.
-This dotfiles repo deliberately stays out of the toolchain business — install
-pyenv/nvm/conda/chruby/etc. on demand, OR consider switching to `mise` to
-manage all of them with one tool:
-
-    brew install mise
-    echo 'eval "$(mise activate zsh)"' >> ~/.zshrc
-    mise use --global node@20 python@3.12
-
+✓ Bootstrap done. Next: read AGENTS.md, section "Manual steps".
 EOF
