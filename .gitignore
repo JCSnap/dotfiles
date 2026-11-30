@@ -10,3 +10,12 @@
 
 # macOS
 .DS_Store
+
+# App state that lives inside stowed config folders. Not config.
+karabiner/.config/karabiner/automatic_backups/
+*.bak
+*.pre-*
+zed/.config/zed/conversations/
+zed/.config/zed/prompts/
+yazi/.config/yazi/.claude/
+gh/.config/gh/hosts.yml

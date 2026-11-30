@@ -1,0 +1,7 @@
+[manager]
+linemode = "size"
+show_hidden = false
+
+[preview]
+max_width = 600
+max_height = 900
